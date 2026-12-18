@@ -1,0 +1,10 @@
+{
+  "name": "linfang",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 4173",
+    "test": "node --test tests/",
+    "balance": "node scripts/balance.js"
+  }
+}
