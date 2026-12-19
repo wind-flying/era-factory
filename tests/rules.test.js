@@ -1136,6 +1136,33 @@ test("扩建点一回合内可以一层接一层往外接", () => {
   assert.equal(canPlace(state, "hedge", 6, 4), true);
 });
 
+test("贴着基地的扩建点不算被压住，可以继续挪", () => {
+  const state = createRun(1);
+  grantStock(state, "wood", 20);
+  const a = build(state, "stake", 3, 4);
+  // (3,4) 挨着来路，来路和基地都是地形，不该把扩建点锁住
+  assert.equal(anchorHoldsBuildings(state, a), false);
+  assert.equal(canMove(state, a), true);
+});
+
+test("挪扩建点会把外面的东西甩出范围时，不让挪", () => {
+  const state = createRun(1);
+  grantStock(state, "wood", 40);
+  const a = build(state, "stake", 0, -2);
+  const b = build(state, "stake", 0, -3);
+  assert.equal(canMove(state, a), true);
+  // 挪开就够不着外面那座扩建点
+  state.sel = { kind: "board", uid: a.uid };
+  const blocked = tryPlace(state, 0, -1);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, "anchor-holds");
+  // 贴着外面那座挪，两边都还在范围里
+  assert.equal(tryPlace(state, 1, -3).ok, true);
+  assert.equal(a.x, 1);
+  assert.equal(a.y, -3);
+  assert.equal(inBuildZone(state, 0, -3), true);
+});
+
 test("扩建点范围里站了建筑就搬不动", () => {
   const state = createRun(1);
   grantStock(state, "wood", 40);

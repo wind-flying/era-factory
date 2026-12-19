@@ -602,7 +602,8 @@ function onTile(x, y) {
         return;
       }
       if (b && !buildings[b.type].fixed) {
-        selectBoard(state, b.uid);
+        const pick = selectBoard(state, b.uid);
+        if (!pick.ok && pick.reason === "locked" && buildings[b.type].anchor) flashInvalid(strings.guides.anchorBusy);
         render();
         return;
       }

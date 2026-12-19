@@ -206,9 +206,12 @@ export function anchorHoldsBuildings(state, stake) {
   if (!stake) return false;
   const expand = buildings[stake.type]?.anchor?.expand || 0;
   if (!expand) return false;
-  return state.buildings.some(
-    (b) => b.uid !== stake.uid && !buildings[b.type]?.anchor && dist(stake, b) <= expand,
-  );
+  return state.buildings.some((b) => {
+    const other = buildings[b.type];
+    // 基地和来路是地形，不算压着东西；别的扩建点也不算，一座垫一座往外接是允许的。
+    if (!other || other.fixed || other.anchor) return false;
+    return dist(stake, b) <= expand;
+  });
 }
 
 function movingAnchor(state, ignoreUid) {
@@ -219,12 +222,15 @@ function movingAnchor(state, ignoreUid) {
 }
 
 function anchorMoveKeepsBuildings(state, stake, x, y) {
-  const covered = state.buildings.filter((b) => b.uid !== stake.uid && inBuildZone(state, b.x, b.y));
+  // 挨着这座扩建点站着的建筑，挪完还得够得着。每座都忽略它自己的扩张，
+  // 不然扩建点自带的那一圈会让检查永远成立。
+  const others = state.buildings.filter((b) => b.uid !== stake.uid);
+  const covered = others.filter((b) => inBuildZone(state, b.x, b.y, b.uid));
   const ox = stake.x;
   const oy = stake.y;
   stake.x = x;
   stake.y = y;
-  const ok = covered.every((b) => inBuildZone(state, b.x, b.y));
+  const ok = covered.every((b) => inBuildZone(state, b.x, b.y, b.uid));
   stake.x = ox;
   stake.y = oy;
   return ok;
@@ -562,6 +568,9 @@ export function tryPlace(state, x, y) {
   if (b.x === x && b.y === y) return { ok: true, uid: b.uid };
   const ignoreAnchor = buildings[b.type]?.anchor ? b.uid : null;
   if (!inBuildZone(state, x, y, ignoreAnchor)) return { ok: false, reason: "range", type: b.type };
+  if (ignoreAnchor != null && !anchorMoveKeepsBuildings(state, b, x, y)) {
+    return { ok: false, reason: "anchor-holds", type: b.type };
+  }
   if (!canPlace(state, b.type, x, y, b.uid)) return { ok: false, reason: "invalid", type: b.type };
   b.x = x;
   b.y = y;
