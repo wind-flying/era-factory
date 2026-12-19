@@ -24,6 +24,7 @@ import {
   nodeQuota,
   resolveUntilDecision,
   rotateSelection,
+  sanitizeRun,
   runOneTick,
   scoreOffer,
   selectBlueprint,
@@ -1139,4 +1140,28 @@ test("本回合新放的扩建点不能给别人垫脚，两座来回倒着走�
   night(state);
   toPlace(state);
   assert.equal(canPlace(state, "stake", 4, 4), true);
+});
+
+test("读档时把站在范围外的扩建点收回手牌", () => {
+  const state = createRun(1);
+  grantStock(state, "wood", 20);
+  const stake = build(state, "stake", 3, 4);
+  // 老漏洞留下的现场：扩建点站在只靠自己才够得着的地方
+  stake.x = 9;
+  stake.y = 9;
+  assert.equal(inBuildZone(state, 9, 9, stake.uid, { settledAnchorsOnly: true }), false);
+  state.sel = { kind: "board", uid: stake.uid };
+
+  const dropped = sanitizeRun(state);
+  assert.equal(dropped, 1);
+  assert.equal(state.buildings.some((b) => b.uid === stake.uid), false);
+  assert.ok(state.blueprints.includes("stake"));
+  assert.equal(state.sel, null);
+
+  // 合法摆着的扩建点不动
+  const okState = createRun(1);
+  grantStock(okState, "wood", 20);
+  const good = build(okState, "stake", 3, 4);
+  assert.equal(sanitizeRun(okState), 0);
+  assert.equal(okState.buildings.some((b) => b.uid === good.uid), true);
 });

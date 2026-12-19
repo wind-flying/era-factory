@@ -146,3 +146,11 @@ test("旧档里落在地上的资源点读回来会收成手牌卡", () => {
   assert.equal(back.state.tick, 0);
   assert.ok(back.state.buildings.some((b) => b.type === "hedge"));
 });
+
+test("v2 旧档还能读，读回来按新版本存", () => {
+  const legacy = JSON.parse(serialize(played()));
+  legacy.v = 2;
+  const back = parseSave(JSON.stringify(legacy));
+  assert.equal(back.ok, true);
+  assert.equal(JSON.parse(serialize(back.state)).v, SAVE_VERSION);
+});

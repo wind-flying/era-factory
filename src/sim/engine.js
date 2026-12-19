@@ -389,6 +389,31 @@ export function canPlace(state, type, x, y, ignoreUid = null) {
   return false;
 }
 
+/**
+ * 读档兜底。旧版本扩建点可以互相垫脚，存档里可能留着站在合法范围外的扩建点。
+ * 读档时把这种扩建点收回手牌，位置不要，玩家重新摆。
+ */
+export function sanitizeRun(state) {
+  if (!state || !Array.isArray(state.buildings)) return 0;
+  const dropped = [];
+  const keep = [];
+  for (const b of state.buildings) {
+    const def = buildings[b.type];
+    if (def?.anchor && !inBuildZone(state, b.x, b.y, b.uid, { settledAnchorsOnly: true })) {
+      dropped.push(b.type);
+      continue;
+    }
+    keep.push(b);
+  }
+  if (!dropped.length) return 0;
+  state.buildings = keep;
+  for (const type of dropped) {
+    if (!state.blueprints.includes(type)) state.blueprints.push(type);
+  }
+  if (state.sel?.kind === "board" && !keep.some((b) => b.uid === state.sel.uid)) state.sel = null;
+  return dropped.length;
+}
+
 export function selectBlueprint(state, type) {
   if (state.phase !== "place") return;
   if (!state.blueprints.includes(type)) return;

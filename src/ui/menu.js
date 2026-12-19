@@ -2,7 +2,7 @@
  * 开局菜单。显示标题、续上一局、设置和一段玩法说明。
  * 这里只产出 HTML，点击由 main.js 统一处理。
  */
-import { eras, strings } from "../data/content.js";
+import { BUILD, eras, strings } from "../data/content.js";
 import { summary } from "../sim/save.js";
 
 function esc(s) {
@@ -48,7 +48,7 @@ export function menuHtml({ resume = null, settings, note = "" } = {}) {
       <details class="menu-help">
         <summary>怎么玩</summary>
         <ul>
-          <li>一天分四段：放置、结算、若有敌人则战斗、然后解锁一张图纸。</li>
+          <li>一回合里：放置、结算、若有敌人则战斗、然后解锁一张图纸。</li>
           <li>建造范围从基地和来路周围 1 格开始，扩建点按自己的形状扩大它。</li>
           <li>结算时，建造范围内的产出才收进库存；范围外的留在格子上。</li>
           <li>工坊从正面的格子拿材料，侧面是左右邻格。旁边要有粮食才开工。</li>
@@ -56,7 +56,7 @@ export function menuHtml({ resume = null, settings, note = "" } = {}) {
           <li>时代依次是${esc(eraNames)}。做出新代表材料后，可以点按钮进入下一时代。</li>
           <li>不锈钢和聚氯乙烯都做过之后，同一天收进不锈钢 12、聚氯乙烯 8 就赢。</li>
         </ul>
-        <p class="keys">回车结算 · R 旋转 · U 收回 · Esc 打开菜单</p>
+        <p class="keys">版本 ${esc(BUILD)} · 回车结算 · R 旋转 · U 收回 · Esc 打开菜单</p>
       </details>
     </div>
   </div>`;

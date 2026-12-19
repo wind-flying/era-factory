@@ -5,9 +5,9 @@
  */
 import { buildings, eras } from "../data/content.js";
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 /** 还能读回来的旧版本，读的时候顺手整理。 */
-const LEGACY_VERSIONS = [1];
+const LEGACY_VERSIONS = [1, 2];
 export const SAVE_KEY = "linfang-save";
 export const RESUMABLE_PHASES = ["place", "choice", "offer"];
 

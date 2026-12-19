@@ -3,6 +3,9 @@
  * 玩家看到的句子用这里的新名字。
  */
 
+/** 界面上显示的版本号。改到能看出差别的时候手动加。 */
+export const BUILD = "0.4";
+
 export const materials = {
   food: { name: "粮食" },
   wood: { name: "木头" },

@@ -26,6 +26,7 @@ import {
   steamMissing,
   resolveUntilDecision,
   rotateSelection,
+  sanitizeRun,
   selectBoard,
   selectBlueprint,
   selectedType,
@@ -54,6 +55,8 @@ const params = new URLSearchParams(location.search);
 const settings = readSettings();
 let screen = "menu";
 let resumeInfo = null;
+// 读档整理过的提示，显示一次就清掉。
+let keepNote = "";
 let menuNote = "";
 let state = null;
 let hover = null;
@@ -105,6 +108,12 @@ function boot(seed) {
 
 function refreshResume() {
   const result = loadGame();
+  if (result.ok) {
+    const dropped = sanitizeRun(result.state);
+    if (dropped) {
+      menuNote = `上一局有 ${dropped} 座扩建点站在建造范围外，已经收回手牌。`;
+    }
+  }
   resumeInfo = result.ok ? result : null;
   if (!result.ok && result.error !== "empty" && result.error !== "storage") {
     menuNote = "上一局的存档读不回来，已经清掉了，只能重开。";
@@ -473,6 +482,11 @@ function render() {
   const invalid = now < invalidUntil;
   const hint = hover && state.phase === "place" && !buildingAt(state, hover.x, hover.y) ? terrainHint(state, hover.x, hover.y) : "";
   const guide = guideFor(state, { hint, invalid, fail: failText, pick: choicePick || "" });
+  if (keepNote) {
+    guide.main = `${keepNote}`;
+    guide.sub = "";
+    keepNote = "";
+  }
   const m = metrics();
   const aim = aimAt();
   const bounds = mapBounds(state);
@@ -667,8 +681,10 @@ function onMenu(item) {
       showMenu("上一局的存档读不回来，只能重开。");
       return;
     }
+    const dropped = sanitizeRun(result.state);
     resetView();
     screen = "game";
+    if (dropped) keepNote = `上一局有 ${dropped} 座扩建点站在建造范围外，已经收回手牌。`;
     state = result.state;
     render();
     return;
