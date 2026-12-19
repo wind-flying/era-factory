@@ -615,6 +615,73 @@ test("库存没有煤炭时，前面煤炭这一天会产出，锅炉仍先供�
   assert.equal(totalStock(state, "coal"), (state.producedToday.coal || 0) - 1);
 });
 
+test("库存没有煤炭时，连接器后的木炭窑若得不到蒸汽，锅炉不供蒸汽", () => {
+  const state = createRun(1, { layout: field });
+  readyStock(state);
+  state.era = 1;
+  grantStock(state, "wood", 8);
+  grantStock(state, "stone", 4);
+  grantStock(state, "bronze", 2);
+  grantStock(state, "food", 3);
+  state.blueprints.push("coke", "boiler", "relay", "barn");
+  const stone = state.buildings.find((b) => b.type === "stone");
+  state.sel = { kind: "board", uid: stone.uid };
+  assert.equal(tryPlace(state, 5, 4).ok, true);
+  const wood = state.buildings.find((b) => b.type === "wood");
+  state.sel = { kind: "board", uid: wood.uid };
+  assert.equal(tryPlace(state, 0, 4).ok, true);
+  wood.buffer.wood = 8;
+  const relay = build(state, "relay", 1, 5);
+  const boiler = build(state, "boiler", 2, 5);
+  face(state, boiler, 3);
+  const coke = build(state, "coke", 1, 4);
+  face(state, coke, 3);
+  const farm = build(state, "hedge", 2, 4);
+  farm.buffer.food = 8;
+  const barn = build(state, "barn", 3, 5);
+  face(state, barn, 1);
+  assert.equal(totalStock(state, "coal"), 0);
+  assert.equal(steamMissing(state, coke), true);
+  assert.equal(steamMissing(state, barn), true);
+  beginWork(state);
+  assert.equal(boiler.steaming, false);
+  assert.equal(coke.steaming, false);
+  assert.equal(barn.steaming, false);
+  resolveUntilDecision(state);
+  assert.equal(state.producedToday.coal || 0, 0);
+});
+
+test("库存没有煤炭时，挨着锅炉的木炭窑仍让锅炉先供蒸汽", () => {
+  const state = createRun(1, { layout: field });
+  readyStock(state);
+  state.era = 1;
+  grantStock(state, "wood", 6);
+  grantStock(state, "stone", 3);
+  grantStock(state, "bronze", 2);
+  state.blueprints.push("coke", "boiler");
+  const stone = state.buildings.find((b) => b.type === "stone");
+  state.sel = { kind: "board", uid: stone.uid };
+  assert.equal(tryPlace(state, 5, 4).ok, true);
+  const wood = state.buildings.find((b) => b.type === "wood");
+  state.sel = { kind: "board", uid: wood.uid };
+  assert.equal(tryPlace(state, 0, 5).ok, true);
+  wood.buffer.wood = 8;
+  const coke = build(state, "coke", 1, 5);
+  face(state, coke, 3);
+  const farm = build(state, "hedge", 1, 4);
+  farm.buffer.food = 8;
+  const boiler = build(state, "boiler", 2, 5);
+  face(state, boiler, 3);
+  assert.equal(totalStock(state, "coal"), 0);
+  assert.equal(steamMissing(state, coke), false);
+  beginWork(state);
+  assert.equal(boiler.steaming, true);
+  assert.equal(coke.steaming, true);
+  resolveUntilDecision(state);
+  assert.ok((state.producedToday.coal || 0) >= 1);
+  assert.equal(totalStock(state, "coal"), (state.producedToday.coal || 0) - 1);
+});
+
 test("砖炉用铜和锡做青铜，蒸汽时代也可以把铁做成钢", () => {
   const state = createRun(1, { layout: field });
   readyStock(state);

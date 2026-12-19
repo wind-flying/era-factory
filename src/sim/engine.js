@@ -811,10 +811,13 @@ function reachableCoalSources(state, boiler) {
   });
 }
 
-function sourceWillProduceCoal(state, source, mat) {
+function coalNodeWillProduce(source, mat) {
+  const nodeOut = buildings[source.type].node?.outs?.find((out) => out.material === mat);
+  return !!(nodeOut && (nodeOut.amount || 0) > 0);
+}
+
+function kilnInputsReady(state, source, mat) {
   const def = buildings[source.type];
-  const nodeOut = def.node?.outs?.find((out) => out.material === mat);
-  if (nodeOut && (nodeOut.amount || 0) > 0) return true;
   const recipeOut = def.recipe?.output?.material === mat
     ? def.recipe
     : def.recipe?.alt && state.era >= def.recipe.alt.fromEra && def.recipe.alt.output?.material === mat
@@ -827,36 +830,80 @@ function sourceWillProduceCoal(state, source, mat) {
   return true;
 }
 
-function boilerCanFeed(state, boiler) {
+function kilnCanReceiveSteam(state, kiln, supplying, selfBoiler) {
+  if (selfBoiler && dist(kiln, selfBoiler) === 1) return true;
+  return state.buildings.some((other) => (
+    buildings[other.type].boiler && supplying.has(other.uid) && dist(other, kiln) === 1
+  ));
+}
+
+function deferredCoalSource(state, boiler, supplying) {
   const spec = buildings[boiler.type].boiler;
-  if (!spec) return false;
+  const mat = spec.material;
   const sources = reachableCoalSources(state, boiler);
-  if (!sources.length) return false;
-  if ((state.stock[spec.material] || 0) >= (spec.consume || 1)) return true;
-  return sources.some((source) => sourceWillProduceCoal(state, source, spec.material));
+  const tile = sources.find((source) => coalNodeWillProduce(source, mat));
+  if (tile) return tile;
+  return sources.find((source) => (
+    kilnInputsReady(state, source, mat) && kilnCanReceiveSteam(state, source, supplying, boiler)
+  )) || null;
+}
+
+function predictBoilerSteam(state) {
+  const boilers = state.buildings
+    .filter((b) => buildings[b.type].boiler)
+    .sort((a, b) => a.uid - b.uid);
+  const supplying = new Set();
+  const paidFromStock = new Set();
+  const deferred = new Map();
+  const coalLeft = { ...(state.stock || {}) };
+
+  for (const boiler of boilers) {
+    const spec = buildings[boiler.type].boiler;
+    if (!reachableCoalSources(state, boiler).length) continue;
+    const need = spec.consume || 1;
+    if ((coalLeft[spec.material] || 0) < need) continue;
+    coalLeft[spec.material] -= need;
+    supplying.add(boiler.uid);
+    paidFromStock.add(boiler.uid);
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const boiler of boilers) {
+      if (supplying.has(boiler.uid)) continue;
+      const source = deferredCoalSource(state, boiler, supplying);
+      if (!source) continue;
+      supplying.add(boiler.uid);
+      deferred.set(boiler.uid, source);
+      changed = true;
+    }
+  }
+
+  return { supplying, paidFromStock, deferred };
+}
+
+function boilerCanFeed(state, boiler) {
+  if (!boiler || !buildings[boiler.type]?.boiler) return false;
+  return predictBoilerSteam(state).supplying.has(boiler.uid);
 }
 
 function runBoilers(state) {
   state.boilerCoalDue = [];
-  const boilers = state.buildings
-    .filter((b) => buildings[b.type].boiler)
-    .sort((a, b) => a.uid - b.uid);
-  for (const b of boilers) {
+  const plan = predictBoilerSteam(state);
+  for (const b of state.buildings) {
+    if (!buildings[b.type].boiler || !plan.supplying.has(b.uid)) continue;
     const spec = buildings[b.type].boiler;
-    const sources = reachableCoalSources(state, b);
-    if (!sources.length) continue;
     const mat = spec.material;
     const need = spec.consume || 1;
-    if ((state.stock[mat] || 0) >= need) {
-      state.stock[mat] -= need;
+    b.steaming = true;
+    if (plan.paidFromStock.has(b.uid)) {
+      state.stock[mat] = (state.stock[mat] || 0) - need;
       if (state.stock[mat] <= 0) delete state.stock[mat];
-      b.steaming = true;
       continue;
     }
-    const producer = sources.find((source) => sourceWillProduceCoal(state, source, mat));
-    if (!producer) continue;
-    b.steaming = true;
-    state.boilerCoalDue.push({ sourceUid: producer.uid, mat, amount: need });
+    const source = plan.deferred.get(b.uid);
+    if (source) state.boilerCoalDue.push({ sourceUid: source.uid, mat, amount: need });
   }
   for (const b of state.buildings) {
     if (!buildings[b.type].needsSteam) continue;
