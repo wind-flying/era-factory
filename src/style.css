@@ -181,7 +181,10 @@ h1 {
   pointer-events: none;
 }
 
-.ghost { opacity: 0.5; }
+/* 手里选中的卡跟着鼠标走的预览。压低不透明度再加虚线边，
+   免得看着像已经放在地上的建筑。 */
+.ghost { opacity: 0.32; filter: saturate(0.55); }
+.tile.hot .ghost { outline: 1px dashed rgba(255, 246, 223, 0.6); outline-offset: 1px; border-radius: 3px; }
 
 .bname {
   position: absolute;
