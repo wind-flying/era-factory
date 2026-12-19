@@ -1128,6 +1128,10 @@ test("扩建点一回合内可以一层接一层往外接", () => {
   assert.equal(canPlace(state, "stake", 5, 4), true);
   const c = build(state, "stake", 5, 4);
   assert.equal(c.x, 5);
+  // 扩建点之间不算「压着建筑」，接起来的三座都还能继续挪
+  assert.equal(canMove(state, a), true);
+  assert.equal(canMove(state, b), true);
+  assert.equal(canMove(state, c), true);
   // 普通建筑也跟着进到最外层
   assert.equal(canPlace(state, "hedge", 6, 4), true);
 });

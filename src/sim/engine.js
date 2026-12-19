@@ -197,13 +197,17 @@ export function inBuildZone(state, x, y, ignoreUid = null) {
   return zoneWith(state, x, y, anchorsOf(state), ignoreUid);
 }
 
-/** 扩建点的范围里是不是已经站着别的建筑。站了就等于在承担东西，这一回合就搬不动。 */
+/**
+ * 扩建点的范围里是不是已经站着真正的建筑。站了就等于在承担东西，这一回合就搬不动。
+ * 别的扩建点不算：一座垫一座往外接是允许的，接起来的几座还能继续调位置，
+ * 因为每挪一次都得落在现有范围里，范围不会靠垫脚无限长出去。
+ */
 export function anchorHoldsBuildings(state, stake) {
   if (!stake) return false;
   const expand = buildings[stake.type]?.anchor?.expand || 0;
   if (!expand) return false;
   return state.buildings.some(
-    (b) => b.uid !== stake.uid && dist(stake, b) <= expand,
+    (b) => b.uid !== stake.uid && !buildings[b.type]?.anchor && dist(stake, b) <= expand,
   );
 }
 
