@@ -1,0 +1,29 @@
+name: apply-patch
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: contains(github.event.head_commit.message, 'apply-patch')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply, commit and push
+        run: |
+          set -e
+          base64 -d apply.patch.gz.b64 | gunzip > /tmp/change.patch
+          git apply --index /tmp/change.patch
+          git rm -q --cached apply.patch.gz.b64
+          rm -f apply.patch.gz.b64 /tmp/change.patch
+          git config user.name "Wang Shenghao"
+          git config user.email "43884484+wind-flying@users.noreply.github.com"
+          git add -A
+          git commit -q -m "读档整理：越位扩建点收回手牌，菜单显示版本 0.4"
+          git push origin HEAD:main
