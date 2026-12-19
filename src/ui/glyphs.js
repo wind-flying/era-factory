@@ -59,16 +59,6 @@ const glyphs = {
     <rect x="14" y="8" width="4" height="12" fill="#3a342f"/>
     <circle cx="16" cy="8" r="3" fill="#1c1917"/>
   `),
-  hut: svg(`
-    <polygon points="5,16 16,6 27,16" fill="#d27a3a"/>
-    <rect x="8" y="16" width="16" height="10" fill="#e6c48a"/>
-    <circle cx="16" cy="14" r="6" fill="none" stroke="#2f6f86" stroke-width="2"/>
-  `),
-  span: svg(`
-    <rect x="14" y="8" width="4" height="16" fill="#8d6a3a"/>
-    <circle cx="16" cy="12" r="6" fill="none" stroke="#2f6f86" stroke-width="2"/>
-    <circle cx="16" cy="12" r="2" fill="#2f6f86"/>
-  `),
   kiln: svg(`
     <path d="M5 17 Q16 3 27 17 Z" fill="#c46a48"/>
     <rect x="5" y="16" width="22" height="11" rx="1" fill="#a3543c"/>
@@ -123,6 +113,12 @@ const glyphs = {
     <rect x="6" y="12" width="20" height="12" rx="2" fill="#6e675e"/>
     <circle cx="16" cy="18" r="4" fill="#e2b34d"/>
     <rect x="14" y="6" width="4" height="7" fill="#3a3634"/>
+  `),
+  boiler: svg(`
+    <rect x="7" y="12" width="18" height="14" rx="2" fill="#5c534c"/>
+    <rect x="11" y="6" width="10" height="8" fill="#8a8178"/>
+    <rect x="14" y="2" width="4" height="5" fill="#3a3634"/>
+    <circle cx="16" cy="19" r="3" fill="#e2b34d"/>
   `),
   steelpost: svg(`
     <rect x="12" y="4" width="8" height="22" fill="#5c6a78"/>

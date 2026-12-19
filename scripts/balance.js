@@ -58,7 +58,6 @@ function face(state, type, dir) {
 }
 
 function lay(state, defend) {
-  build(state, "hut", 1, 4);
   build(state, "hedge", defend ? 6 : 3, defend ? 4 : 3);
   const stone = state.buildings.find((b) => b.type === "stone");
   if (stone && (stone.x !== 5 || stone.y !== 3) && canPlace(state, "stone", 5, 3, stone.uid)) {

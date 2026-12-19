@@ -19,10 +19,10 @@ import {
   enterEra,
   facingFor,
   inBuildZone,
-  isCovered,
-  isOutsideProducer,
+  kilnShortage,
+  mapBounds,
   onPath,
-  outsideProducers,
+  steamMissing,
   resolveUntilDecision,
   rotateSelection,
   selectBoard,
@@ -48,6 +48,10 @@ const params = new URLSearchParams(location.search);
 
 let state = null;
 let hover = null;
+let cardPreview = null;
+let view = { x: 0, y: 0, scale: 1 };
+let drag = null;
+let dragged = false;
 let fast = sessionStorage.getItem("linfang-fast") === "1";
 let timer = 0;
 let invalidTimer = 0;
@@ -65,6 +69,10 @@ function esc(s) {
 function boot(seed) {
   stop();
   hover = null;
+  cardPreview = null;
+  view = { x: 0, y: 0, scale: 1 };
+  drag = null;
+  dragged = false;
   invalidUntil = 0;
   failText = "";
   choicePick = null;
@@ -97,8 +105,9 @@ function measureBoard() {
   const frame = 16;
   const availW = Math.max(180, Math.min(stage?.clientWidth || window.innerWidth, window.innerWidth) - frame);
   const availH = Math.max(140, (stage?.clientHeight || 280) - frame);
-  const w = state.map.w;
-  const h = state.map.h;
+  const bounds = mapBounds(state);
+  const w = bounds.w;
+  const h = bounds.h;
   const fit = Math.floor(Math.min((availW - gap * (w - 1)) / w, (availH - gap * (h - 1)) / h));
   const tile = Math.max(narrow() ? 52 : 18, fit);
   return { gap, tile };
@@ -138,12 +147,56 @@ function rangeMark(x, y) {
   const origin = anchorOf(type);
   if (!origin) return "";
   const d = Math.abs(x - origin.x) + Math.abs(y - origin.y);
-  if (def.collect && d > 0 && d <= def.collect.radius) return "preview-cover";
-  if (def.collectRelay && d > 0 && d <= def.collectRelay.radius) return isCovered(state, origin.x, origin.y) ? "preview-cover" : "preview-dead";
   if (def.anchor && d > 0 && d <= def.anchor.expand) return "preview-zone";
   if (def.relay && d > 0 && d <= def.relay.radius) return "in-relay";
   if (def.military && d > 0 && d <= def.military.range) return "in-tower";
   return "";
+}
+
+function effectCells(type) {
+  const def = buildings[type];
+  const cells = new Map();
+  const mark = (x, y, kind) => {
+    const id = `${x},${y}`;
+    if (!cells.has(id) || kind === "self") cells.set(id, { x, y, kind });
+  };
+  mark(0, 0, "self");
+  if (def.facing) mark(0, -1, "front");
+  if (def.buff || def.pairBuff || def.drive || def.boiler || def.recipe?.besideBonus) {
+    for (const [dx, dy] of DIRS) mark(dx, dy, "buff");
+  }
+  const radius = def.anchor?.expand || def.relay?.radius || def.military?.range || 0;
+  for (let y = -radius; y <= radius; y++) {
+    for (let x = -radius; x <= radius; x++) {
+      const d = Math.abs(x) + Math.abs(y);
+      if (d > 0 && d <= radius) mark(x, y, "range");
+    }
+  }
+  return [...cells.values()];
+}
+
+function cardPreviewHtml() {
+  if (!cardPreview || !buildings[cardPreview]) return "";
+  const cells = effectCells(cardPreview);
+  const xs = cells.map((c) => c.x);
+  const ys = cells.map((c) => c.y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const tiles = [];
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const cell = cells.find((c) => c.x === x && c.y === y);
+      const kind = cell ? cell.kind : "empty";
+      const face = kind === "self" && buildings[cardPreview].facing ? `<i class="port n"></i><i class="arrow n"></i>` : "";
+      tiles.push(`<i class="shape ${kind}">${kind === "self" ? glyph(cardPreview) : ""}${face}</i>`);
+    }
+  }
+  return `<div class="card-preview" data-preview="${cardPreview}" style="--cols:${maxX - minX + 1}">
+    <div class="card-look">${glyph(cardPreview)}<span>${buildings[cardPreview].name}</span></div>
+    <div class="shape-grid">${tiles.join("")}</div>
+  </div>`;
 }
 
 function aimAt() {
@@ -179,9 +232,7 @@ function stockHtml(b) {
     .sort((a, c) => STOCK_ORDER.indexOf(a[0]) - STOCK_ORDER.indexOf(c[0]))
     .slice(0, narrow() ? 2 : 3);
   if (!rows.length) return "";
-  const covered = isCovered(state, b.x, b.y);
   const lines = rows.map(([m, n]) => `<span class="${m}">${esc(strings.marks.stock)}${esc(materials[m].name)} ${n}</span>`);
-  if (!covered) lines.push(`<span class="left">${esc(strings.marks.left)}</span>`);
   return `<span class="stocks">${lines.join("")}</span>`;
 }
 
@@ -198,8 +249,13 @@ function flags(b) {
   const mark = moveMark(b);
   if (mark === strings.marks.locked) bits.push(`<span class="flag lock">${esc(mark)}</span>`);
   else if (mark) bits.push(`<span class="flag move">${esc(mark)}</span>`);
-  const link = buildings[b.type].facing ? supplyLink(state, b) : null;
-  if (link && !link.connected) bits.push(`<span class="flag dry">${esc(strings.marks.dry)}</span>`);
+  const lack = state.phase === "place" ? kilnShortage(state, b) : null;
+  if (steamMissing(state, b)) bits.push(`<span class="flag dry">${esc(strings.marks.steam)}</span>`);
+  else if (lack) bits.push(`<span class="flag dry">${esc(strings.marks.missing)}${esc(materials[lack].name)}</span>`);
+  else {
+    const link = buildings[b.type].facing ? supplyLink(state, b) : null;
+    if (link && !link.connected) bits.push(`<span class="flag dry">${esc(strings.marks.dry)}</span>`);
+  }
   if (b.level) bits.push(`<span class="flag lv">已升级</span>`);
   return bits.join("");
 }
@@ -209,10 +265,10 @@ function tileHtml(x, y, aim) {
   const path = onPath(state, x, y);
   const core = b && buildings[b.type].fixed;
   const classes = ["tile", core ? "core" : path ? "path" : "plain"];
-  if (inBuildZone(state, x, y)) classes.push("zone");
-  else classes.push("offzone");
-  if (isCovered(state, x, y)) classes.push("covered");
-  if (b && isOutsideProducer(state, b)) classes.push("outofrange");
+  if (!inBuildZone(state, x, y) && !core && !path) {
+    return `<div class="tile hidden" data-x="${x}" data-y="${y}" aria-hidden="true"></div>`;
+  }
+  classes.push("zone");
   if (state.phase === "place" && b && !buildings[b.type].fixed) {
     const mark = moveMark(b);
     if (mark === "锁") classes.push("locked");
@@ -262,12 +318,13 @@ function tileHtml(x, y, aim) {
 
 function overlay(tile, gap) {
   const stepPx = tile + gap;
+  const origin = mapBounds(state);
   const beams = shots
     .map((s) => {
-      const x1 = s.x * stepPx + tile / 2;
-      const y1 = s.y * stepPx + tile / 2;
-      const x2 = s.tx * stepPx + tile / 2;
-      const y2 = s.ty * stepPx + tile / 2;
+      const x1 = (s.x - origin.minX) * stepPx + tile / 2;
+      const y1 = (s.y - origin.minY) * stepPx + tile / 2;
+      const x2 = (s.tx - origin.minX) * stepPx + tile / 2;
+      const y2 = (s.ty - origin.minY) * stepPx + tile / 2;
       const len = Math.hypot(x2 - x1, y2 - y1);
       const ang = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
       return `<i class="beam" style="left:${x1}px;top:${y1}px;width:${len}px;transform:rotate(${ang}deg)"></i>`;
@@ -275,8 +332,8 @@ function overlay(tile, gap) {
     .join("");
   const risen = floats
     .map((f) => {
-      const left = f.x * stepPx + tile / 2;
-      const top = f.y * stepPx + 8;
+      const left = (f.x - origin.minX) * stepPx + tile / 2;
+      const top = (f.y - origin.minY) * stepPx + 8;
       return `<span class="float ${f.kind}" style="left:${left}px;top:${top}px">${esc(f.text)}</span>`;
     })
     .join("");
@@ -290,8 +347,6 @@ function statusHtml() {
   const stock = stockSummary(state);
   const stockBits = STOCK_ORDER.filter((m) => stock[m]).map((m) => `${materials[m].name} ${stock[m]}`);
   bits.push(`${strings.stock} ${stockBits.length ? stockBits.join(" ") : "空"}`);
-  const outside = outsideProducers(state).length;
-  if (state.phase === "place" && outside) bits.push(strings.marks.left);
   return bits.join('<i class="dot">·</i>');
 }
 
@@ -310,7 +365,7 @@ function canRotate() {
 
 function card(id, reason, pickable) {
   const on = choicePick === id;
-  const body = `<span class="cardglyph">${glyph(id)}</span><span class="cardbody"><strong>${esc(buildings[id].name)}</strong><p>${esc(buildingBrief(id))}</p>${reason ? `<p class="hint">${esc(reason)}</p>` : ""}</span>`;
+  const body = `<span class="cardglyph">${glyph(id)}</span><span class="cardbody"><strong>${esc(buildings[id].name)}</strong><p>${esc(buildingBrief(id))}</p></span>`;
   if (!pickable) return `<article class="card">${body}</article>`;
   return `<button type="button" class="card${on ? " on" : ""}" data-pick="${esc(id)}">${body}</button>`;
 }
@@ -355,9 +410,10 @@ function render() {
   const guide = guideFor(state, { hint, invalid, fail: failText, pick: choicePick || "" });
   const m = metrics();
   const aim = aimAt();
+  const bounds = mapBounds(state);
   let tiles = "";
-  for (let y = 0; y < state.map.h; y++) {
-    for (let x = 0; x < state.map.w; x++) tiles += tileHtml(x, y, aim);
+  for (let y = bounds.minY; y <= bounds.maxY; y++) {
+    for (let x = bounds.minX; x <= bounds.maxX; x++) tiles += tileHtml(x, y, aim);
   }
   app.innerHTML = `<div class="shell${narrow() ? " phone" : ""}" data-phase="${state.phase}" data-day="${state.day}" data-mult="${state.morningMult}">
     <header>
@@ -368,8 +424,9 @@ function render() {
       <p class="guide">${esc(guide.main)}</p>
       ${guide.sub ? `<p class="sub">${esc(guide.sub)}</p>` : ""}
     </div>
-    <div class="stage"><div class="frame"><div class="play${shaking ? " shake" : ""}"><div class="board" style="--tile:${m.tile}px;--gap:${m.gap}px;--w:${state.map.w};--h:${state.map.h}">${tiles}</div>${overlay(m.tile, m.gap)}</div></div></div>
+    <div class="stage"><div class="frame"><div class="play${shaking ? " shake" : ""}" style="transform:translate(${view.x}px,${view.y}px) scale(${view.scale})"><div class="board" style="--tile:${m.tile}px;--gap:${m.gap}px;--w:${bounds.w};--h:${bounds.h}">${tiles}</div>${overlay(m.tile, m.gap)}</div></div></div>
     <div class="dock">${dockHtml()}</div>
+    ${cardPreviewHtml()}
   </div>`;
   const next = measureBoard();
   if (!fitting && (next.tile !== fitted.tile || next.gap !== fitted.gap)) {
@@ -377,6 +434,10 @@ function render() {
     fitting = true;
     render();
     fitting = false;
+  }
+  if (cardPreview) {
+    const anchor = app.querySelector(`[data-blue="${cardPreview}"], [data-pick="${cardPreview}"]`);
+    placeCardPreview(anchor);
   }
 }
 
@@ -493,6 +554,10 @@ function onAct(act) {
 }
 
 app.addEventListener("click", (e) => {
+  if (dragged) {
+    dragged = false;
+    return;
+  }
   const act = e.target.closest("[data-act]");
   if (act) {
     if (act.disabled) return;
@@ -534,8 +599,43 @@ function paintPreview() {
   }
 }
 
+function placeCardPreview(anchor) {
+  const box = app.querySelector(".card-preview");
+  if (!box || !anchor) return;
+  const rect = anchor.getBoundingClientRect();
+  const width = box.offsetWidth || 160;
+  const height = box.offsetHeight || 80;
+  const left = rect.right + 8 + width < window.innerWidth ? rect.right + 8 : Math.max(8, rect.left - width - 8);
+  let top = rect.top;
+  if (top + height > window.innerHeight - 8) top = Math.max(8, window.innerHeight - height - 8);
+  box.style.left = `${left}px`;
+  box.style.top = `${top}px`;
+}
+
+function showCardPreview(type, anchor) {
+  cardPreview = type;
+  app.querySelector(".card-preview")?.remove();
+  if (!type) return;
+  app.insertAdjacentHTML("beforeend", cardPreviewHtml());
+  placeCardPreview(anchor);
+}
+
+function applyView() {
+  const play = app.querySelector(".play");
+  if (play) play.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.scale})`;
+}
+
 app.addEventListener("mouseover", (e) => {
-  if (!state || state.phase !== "place") return;
+  if (!state) return;
+  const card = e.target.closest("[data-blue], [data-pick]");
+  if (card) {
+    const type = card.dataset.blue || card.dataset.pick;
+    if (cardPreview !== type) showCardPreview(type, card);
+    else placeCardPreview(card);
+    return;
+  }
+  if (cardPreview && !e.target.closest(".card-preview")) showCardPreview(null);
+  if (state.phase !== "place") return;
   const t = e.target.closest("[data-x]");
   if (!t) {
     if (hover) {
@@ -550,6 +650,37 @@ app.addEventListener("mouseover", (e) => {
   hover = { x, y };
   paintPreview();
 });
+
+app.addEventListener("pointerdown", (e) => {
+  if (!state || e.button) return;
+  const stage = e.target.closest(".stage");
+  if (!stage) return;
+  drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+  dragged = false;
+});
+
+app.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x;
+  const dy = e.clientY - drag.y;
+  if (Math.hypot(dx, dy) < 4 && !dragged) return;
+  dragged = true;
+  view.x = drag.vx + dx;
+  view.y = drag.vy + dy;
+  applyView();
+});
+
+app.addEventListener("pointerup", () => {
+  drag = null;
+});
+
+app.addEventListener("wheel", (e) => {
+  if (!state || !e.target.closest(".stage")) return;
+  e.preventDefault();
+  const next = Math.min(2.4, Math.max(0.6, view.scale * (e.deltaY < 0 ? 1.08 : 0.92)));
+  view.scale = next;
+  applyView();
+}, { passive: false });
 
 app.addEventListener("pointerdown", (e) => {
   if (!state || state.phase !== "place" || e.pointerType === "mouse") return;

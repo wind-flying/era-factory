@@ -20,12 +20,14 @@ import {
   inBuildZone,
   isCovered,
   isOutsideProducer,
+  kilnShortage,
   resolveUntilDecision,
   rotateSelection,
   runOneTick,
   scoreOffer,
   selectBlueprint,
   spawnNode,
+  steamMissing,
   totalStock,
   tryPlace,
   undoPlacement,
@@ -87,32 +89,58 @@ function toPlace(state) {
   }
 }
 
-function readyStock(state) {
-  build(state, "hut", 1, 5);
-}
+function readyStock() {}
 
-test("随机来路是一条走到基地的正交弯路，棋盘没有预设地形", () => {
+test("开局来路从基地向外延伸，周围一格可部署，没有棋盘边界", () => {
   const seen = new Set();
-  for (let seed = 1; seed <= 16; seed++) {
+  const dirs = [
+    [0, -1],
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+  ];
+  for (let seed = 1; seed <= 24; seed++) {
     const state = createRun(seed);
     const again = createRun(seed);
     assert.deepEqual(state.map.path, again.map.path);
     const path = state.map.path;
-    assert.ok(path.length >= 10);
-    let turns = 0;
-    for (let i = 1; i < path.length; i++) {
-      const d = Math.abs(path[i].x - path[i - 1].x) + Math.abs(path[i].y - path[i - 1].y);
-      assert.equal(d, 1, String(seed));
-      if (i >= 2) {
-        const dx0 = path[i - 1].x - path[i - 2].x;
-        const dy0 = path[i - 1].y - path[i - 2].y;
-        const dx1 = path[i].x - path[i - 1].x;
-        const dy1 = path[i].y - path[i - 1].y;
-        if (dx0 !== dx1 || dy0 !== dy1) turns += 1;
+    assert.ok(path.length >= 10 && path.length <= 14, `seed ${seed} len ${path.length}`);
+    assert.equal(state.map.w, undefined);
+    assert.equal(state.map.h, undefined);
+    const home = path[path.length - 1];
+    assert.equal(home.x, state.map.core.x);
+    assert.equal(home.y, state.map.core.y);
+    const tiles = new Set();
+    for (let i = 0; i < path.length; i++) {
+      const id = `${path[i].x},${path[i].y}`;
+      assert.equal(tiles.has(id), false, `seed ${seed} overlap`);
+      tiles.add(id);
+      if (i > 0) {
+        const d = Math.abs(path[i].x - path[i - 1].x) + Math.abs(path[i].y - path[i - 1].y);
+        assert.equal(d, 1, String(seed));
       }
     }
-    assert.ok(turns >= 2, `seed ${seed} turns ${turns}`);
-    for (const row of state.map.terrain) assert.ok(row.every((cell) => cell === "plain"));
+    for (let i = 0; i < path.length; i++) {
+      for (let j = i + 2; j < path.length; j++) {
+        const d = Math.abs(path[i].x - path[j].x) + Math.abs(path[i].y - path[j].y);
+        assert.notEqual(d, 1, `seed ${seed} alongside ${i} ${j}`);
+      }
+    }
+    for (const p of path) {
+      for (const [dx, dy] of dirs) {
+        assert.equal(inBuildZone(state, p.x + dx, p.y + dy), true, `seed ${seed} ring ${p.x + dx},${p.y + dy}`);
+      }
+      const diag = { x: p.x + 1, y: p.y + 1 };
+      const near = path.some((q) => Math.abs(q.x - diag.x) + Math.abs(q.y - diag.y) <= 1);
+      if (!near) assert.equal(inBuildZone(state, diag.x, diag.y), false, `seed ${seed} diagonal`);
+    }
+    const far = { x: home.x - 40, y: home.y + 40 };
+    assert.equal(inBuildZone(state, far.x, far.y), false);
+    assert.equal(canPlace(state, "hedge", far.x, far.y), false);
+    const ring = { x: home.x, y: home.y - 1 };
+    if (!path.some((p) => p.x === ring.x && p.y === ring.y) && !state.buildings.some((b) => b.x === ring.x && b.y === ring.y)) {
+      assert.equal(canPlace(state, "hedge", ring.x, ring.y), true);
+    }
     const nodes = state.buildings.filter((b) => buildings[b.type].node);
     assert.deepEqual(nodes.map((b) => b.type).sort(), ["stone", "wood"]);
     for (const node of nodes) {
@@ -124,10 +152,11 @@ test("随机来路是一条走到基地的正交弯路，棋盘没有预设地�
   assert.ok(seen.size > 1);
 });
 
-test("开局解锁收集小屋、农田和扩建点，产出粘土后才给出砖窑图纸", () => {
+test("开局解锁农田和扩建点，产出粘土后才给出砖窑图纸", () => {
   const state = createRun(1, { layout: field });
-  assert.deepEqual(state.blueprints, ["hut", "hedge", "stake"]);
-  readyStock(state);
+  assert.deepEqual(state.blueprints, ["hedge", "stake"]);
+  assert.equal(buildings.hut, undefined);
+  assert.equal(buildings.span, undefined);
   build(state, "hedge", 3, 5);
   night(state);
   toPlace(state);
@@ -141,10 +170,10 @@ test("开局解锁收集小屋、农田和扩建点，产出粘土后才给出�
 });
 
 test("功能句写取料、产出、范围和花费，不含旧称呼", () => {
-  assert.equal(buildingBrief("hut"), "周围的产出，结算时收进库存。");
-  assert.equal(buildingBrief("span"), "接在收集范围上，把收集范围再往外扩一圈。");
   assert.equal(buildingBrief("kiln"), "从前面拿粘土，做成砖。旁边有沙子时，每次多做一些。");
-  assert.equal(buildingBrief("engine"), "从前面拿煤炭，旁边连着的工坊这一天多做一次。");
+  assert.equal(buildingBrief("stake"), "放下后，周围 1 格内可以建造。");
+  assert.equal(buildingBrief("engine"), "旁边有蒸汽锅炉供蒸汽时，旁边连着的工坊这一天多开工一次。没有蒸汽时这一天不开工。");
+  assert.equal(buildingBrief("boiler"), "从前面拿 1 个煤炭，给旁边的蒸汽时代机器供蒸汽。");
   assert.equal(buildingBrief("shed"), "让旁边另一种建筑多做一点。一座工棚只给同一座旁边的建筑加一次。");
   assert.equal(buildingBrief("hedge"), "每次产出粮食。放在路上时，经过的敌人会受伤。一座农田只给同一座旁边的建筑加一次。");
   assert.equal(buildingBrief("coke"), "从前面拿木头，做成煤炭。");
@@ -154,10 +183,14 @@ test("功能句写取料、产出、范围和花费，不含旧称呼", () => {
   assert.match(buildingDetail("kiln"), /拿 1 个粘土/);
   assert.match(buildingDetail("kiln"), /沙子/);
   assert.match(buildingDetail("engine"), /1 个煤炭/);
+  assert.match(buildingDetail("boiler"), /1 个煤炭/);
+  assert.equal(strings.marks.steam, "没有蒸汽");
   assert.match(buildingDetail("blast"), /再多拿 1 个铁/);
   assert.equal(strings.endings.core, "基地被攻破了。路上的敌人打到了基地。");
   assert.equal(strings.endings.coreLow, "基地被攻破了。今天的倍率低，哨塔射击次数少。");
-  assert.equal(strings.guides.day1, "先把收集小屋和农田放在亮着的格子里。结算前都能挪开或收回。");
+  assert.equal(strings.guides.day1, "先把农田放在空地上。结算前都能挪开或收回。");
+  assert.equal(strings.guides.work, "建造范围内的产出，结算时收进库存。");
+  assert.equal(strings.guides.outside, undefined);
   assert.equal(strings.marks.stock, "这格有");
   const blob = JSON.stringify(strings) + Object.keys(buildings).map((id) => buildingText(id)).join("") + eras.map((era) => era.name + era.notice).join("");
   for (const word of ["粟", "薪", "锭", "粗作", "冶事", "坊核", "谷篱", "谷廪", "帮棚", "枢桩", "界桩", "界碑", "矿石", "它不会扩大建造范围", "这次搬运不算今天的产量", "顶栏库存"]) {
@@ -183,8 +216,8 @@ test("页面用相对路径，能放在 /era-factory/ 下", () => {
 test("建造范围限制落点，扩建点扩一格且结算后锁定不退名额", () => {
   const state = createRun(1, { layout: field });
   assert.equal(inBuildZone(state, 0, 0), false);
-  assert.equal(canPlace(state, "hut", 0, 0), false);
-  selectBlueprint(state, "hut");
+  assert.equal(canPlace(state, "hedge", 0, 0), false);
+  selectBlueprint(state, "hedge");
   assert.equal(tryPlace(state, 0, 0).reason, "range");
   readyStock(state);
   assert.equal(inBuildZone(state, 2, 4), false);
@@ -204,7 +237,6 @@ test("建造范围限制落点，扩建点扩一格且结算后锁定不退名�
   assert.equal(canMove(state, locked), false);
   assert.equal(canUndo(state, locked), false);
   assert.equal(anchorQuota(state, "stake").left, 2);
-  assert.equal(canMove(state, state.buildings.find((b) => b.type === "hut")), true);
 });
 
 test("解锁图纸后用库存建造，重复建造加价，沙砾进库存前扩建点只花木头", () => {
@@ -269,14 +301,14 @@ test("结算前能反复挪和收回，结算后资源点按时代锁定，普�
   assert.equal(tryPlace(state, 1, 4).ok, false);
   assert.equal(tryPlace(state, 1, 5).ok, true);
   assert.equal(tryPlace(state, 0, 5).ok, true);
-  const hut = build(state, "hut", 3, 5);
-  state.sel = { kind: "board", uid: hut.uid };
+  const farm = build(state, "hedge", 3, 5);
+  state.sel = { kind: "board", uid: farm.uid };
   assert.equal(tryPlace(state, 4, 5).ok, true);
   assert.equal(undoPlacement(state).ok, true);
   night(state);
   toPlace(state);
   assert.equal(canMove(state, wood), false);
-  const placed = build(state, "hut", 3, 5);
+  const placed = build(state, "hedge", 3, 5);
   night(state);
   toPlace(state);
   assert.equal(canUndo(state, placed), false);
@@ -291,22 +323,11 @@ test("结算前能反复挪和收回，结算后资源点按时代锁定，普�
   assert.equal(canMove(state, iron), true);
 });
 
-test("收集范围内的资源进库存，范围外留下，收集延伸只在已覆盖时延伸", () => {
+test("建造范围内的产出结算时进库存，范围外留下", () => {
   const state = createRun(1, { layout: field });
   const wood = state.buildings.find((b) => b.type === "wood");
   const stone = state.buildings.find((b) => b.type === "stone");
-  state.sel = { kind: "board", uid: stone.uid };
-  assert.equal(tryPlace(state, 7, 4).ok, true);
-  build(state, "hut", 3, 5);
   assert.equal(isCovered(state, wood.x, wood.y), true);
-  assert.equal(isCovered(state, stone.x, stone.y), false);
-  state.blueprints.push("span");
-  grantStock(state, "wood", 2);
-  grantStock(state, "stone", 1);
-  const span = build(state, "span", 6, 4);
-  assert.equal(isCovered(state, stone.x, stone.y), false);
-  state.sel = { kind: "board", uid: span.uid };
-  assert.equal(tryPlace(state, 5, 4).ok, true);
   assert.equal(isCovered(state, stone.x, stone.y), true);
   night(state);
   assert.ok(totalStock(state, "wood") >= 8);
@@ -314,9 +335,10 @@ test("收集范围内的资源进库存，范围外留下，收集延伸只在�
 
   const bare = createRun(2, { layout: field });
   const far = bare.buildings.find((b) => b.type === "stone");
-  bare.sel = { kind: "board", uid: far.uid };
-  assert.equal(tryPlace(bare, 7, 4).ok, true);
-  build(bare, "hut", 3, 5);
+  far.x = 7;
+  far.y = 0;
+  assert.equal(inBuildZone(bare, far.x, far.y), false);
+  assert.equal(isCovered(bare, far.x, far.y), false);
   night(bare);
   assert.ok((far.buffer.stone || 0) >= 8);
   assert.equal(totalStock(bare, "stone"), 0);
@@ -361,7 +383,7 @@ test("砖窑旁边有沙子时每次多做 1 个砖", () => {
   assert.equal(kiln.buffer.brick, 1);
   const stone = state.buildings.find((b) => b.type === "stone");
   state.sel = { kind: "board", uid: stone.uid };
-  assert.equal(tryPlace(state, 1, 4).ok, true);
+  assert.equal(tryPlace(state, 1, 5).ok, true);
   const sand = spawnNode(state, "sand");
   state.sel = { kind: "board", uid: sand.uid };
   assert.equal(tryPlace(state, 2, 5).ok, true);
@@ -373,8 +395,8 @@ test("砖窑旁边有沙子时每次多做 1 个砖", () => {
   assert.equal(kiln.buffer.brick, 2);
 });
 
-test("蒸汽机从前面拿煤炭后，旁边工坊这一天多开工一次，工棚仍每次多做", () => {
-  function dayBricks({ engine = false, coal = 0, shed = false } = {}) {
+test("蒸汽机有蒸汽并从前面拿到煤炭后，旁边工坊这一天多开工一次，工棚仍每次多做", () => {
+  function dayBricks({ engine = false, coal = 0, shed = false, steam = false } = {}) {
     const state = createRun(1, { layout: field });
     readyStock(state);
     state.era = 1;
@@ -404,6 +426,20 @@ test("蒸汽机从前面拿煤炭后，旁边工坊这一天多开工一次，�
       assert.equal(tryPlace(state, 4, 4).ok, true);
       face(state, machine, coal ? 1 : 3);
       if (coal) coalNode.buffer.coal = coal;
+      if (steam) {
+        grantStock(state, "bronze", 2);
+        grantStock(state, "stone", 2);
+        state.blueprints.push("boiler");
+        const wood = state.buildings.find((b) => b.type === "wood");
+        state.sel = { kind: "board", uid: wood.uid };
+        assert.equal(tryPlace(state, 1, 4).ok, true);
+        wood.buffer.coal = 2;
+        const boiler = build(state, "boiler", 2, 4);
+        face(state, boiler, 3);
+        assert.equal(steamMissing(state, machine), false);
+      } else {
+        assert.equal(steamMissing(state, machine), true);
+      }
     }
     clay.buffer.food = 20;
     clay.buffer.clay = 20;
@@ -412,15 +448,65 @@ test("蒸汽机从前面拿煤炭后，旁边工坊这一天多开工一次，�
   }
 
   const plain = dayBricks();
-  const driven = dayBricks({ engine: true, coal: 2 });
-  const dry = dayBricks({ engine: true, coal: 0 });
+  const driven = dayBricks({ engine: true, coal: 2, steam: true });
+  const dry = dayBricks({ engine: true, coal: 0, steam: true });
+  const cold = dayBricks({ engine: true, coal: 2 });
   const boosted = dayBricks({ shed: true });
-  const drivenBoost = dayBricks({ engine: true, coal: 2, shed: true });
+  const drivenBoost = dayBricks({ engine: true, coal: 2, steam: true, shed: true });
   assert.equal(plain, 4);
   assert.equal(driven, 5);
   assert.equal(dry, 4);
+  assert.equal(cold, 4);
   assert.equal(boosted, 8);
   assert.equal(drivenBoost, 10);
+});
+
+test("蒸汽时代机器没有蒸汽时这一天不工作，锅炉从前面拿煤炭后旁边机器可以工作", () => {
+  const state = createRun(1, { layout: field });
+  readyStock(state);
+  state.era = 1;
+  grantStock(state, "wood", 3);
+  grantStock(state, "stone", 1);
+  state.blueprints.push("coke");
+  const coke = build(state, "coke", 3, 5);
+  face(state, coke, 1);
+  const wood = state.buildings.find((b) => b.type === "wood");
+  state.sel = { kind: "board", uid: wood.uid };
+  assert.equal(tryPlace(state, 4, 5).ok, true);
+  wood.buffer.wood = 8;
+  const farm = build(state, "hedge", 3, 6);
+  farm.buffer.food = 8;
+  assert.equal(steamMissing(state, coke), true);
+  night(state);
+  assert.equal(state.producedToday.coal || 0, 0);
+  assert.equal(coke.buffer.coal || 0, 0);
+
+  const next = createRun(1, { layout: field });
+  readyStock(next);
+  next.era = 1;
+  grantStock(next, "wood", 3);
+  grantStock(next, "stone", 3);
+  grantStock(next, "bronze", 2);
+  next.blueprints.push("coke", "boiler");
+  const hot = build(next, "coke", 3, 5);
+  face(next, hot, 1);
+  const wood2 = next.buildings.find((b) => b.type === "wood");
+  next.sel = { kind: "board", uid: wood2.uid };
+  assert.equal(tryPlace(next, 4, 5).ok, true);
+  wood2.buffer.wood = 8;
+  const farm2 = build(next, "hedge", 3, 6);
+  farm2.buffer.food = 8;
+  const stone = next.buildings.find((b) => b.type === "stone");
+  next.sel = { kind: "board", uid: stone.uid };
+  assert.equal(tryPlace(next, 1, 5).ok, true);
+  stone.buffer.coal = 2;
+  const boiler = build(next, "boiler", 2, 5);
+  face(next, boiler, 3);
+  assert.equal(steamMissing(next, hot), false);
+  beginWork(next);
+  assert.equal(stone.buffer.coal, 1);
+  resolveUntilDecision(next);
+  assert.ok((next.producedToday.coal || 0) >= 1);
 });
 
 test("砖炉用铜和锡做青铜，蒸汽时代也可以把铁做成钢", () => {
@@ -561,6 +647,7 @@ test("第一次做出青铜后，放置阶段点进入蒸汽时代，煤炭和�
   assert.equal(state.choiceOptions.length, 3);
   assert.equal(choose(state, state.choiceOptions[0]).ok, true);
   assert.equal(state.blueprints.includes("post"), true);
+  assert.equal(state.blueprints.includes("boiler"), true);
   toPlace(state);
   const iron = state.buildings.find((b) => b.type === "iron");
   const coal = state.buildings.find((b) => b.type === "coal");
@@ -587,8 +674,18 @@ test("高炉炼钢，做出钢后放置阶段点进入钢铁时代并出现油�
   state.sel = { kind: "board", uid: iron.uid };
   assert.equal(tryPlace(state, 4, 5).ok, true);
   build(state, "hedge", 3, 4);
+  grantStock(state, "bronze", 2);
+  grantStock(state, "stone", 2);
+  state.blueprints.push("boiler");
+  const stone = state.buildings.find((b) => b.type === "stone");
+  state.sel = { kind: "board", uid: stone.uid };
+  assert.equal(tryPlace(state, 1, 5).ok, true);
+  stone.buffer.coal = 2;
+  const boiler = build(state, "boiler", 2, 5);
+  face(state, boiler, 3);
   iron.buffer.iron = 8;
   state.buildings.find((b) => b.type === "hedge").buffer.food = 8;
+  beginWork(state);
   state.morningMult = 2;
   runOneTick(state);
   assert.ok((blast.buffer.steel || 0) >= 2);
@@ -761,9 +858,10 @@ test("沙砾已经产出但还没进库存时，扩建点仍只花木头", () =>
   const state = createRun(1, { layout: field });
   readyStock(state);
   const gravel = spawnNode(state, "gravel");
-  state.sel = { kind: "board", uid: gravel.uid };
-  assert.equal(tryPlace(state, 7, 4).ok, true);
-  assert.equal(isCovered(state, 7, 4), false);
+  gravel.x = 7;
+  gravel.y = 0;
+  assert.equal(inBuildZone(state, 7, 0), false);
+  assert.equal(isCovered(state, 7, 0), false);
   night(state);
   toPlace(state);
   assert.ok((state.producedTotal.gravel || 0) > 0);
@@ -772,6 +870,42 @@ test("沙砾已经产出但还没进库存时，扩建点仍只花木头", () =>
   assert.equal(totalStock(state, "gravel"), 0);
   assert.deepEqual(buildCost(state, "stake"), { wood: 2 });
   assert.equal(placeFailText("stake", "cost", buildCost(state, "stake")), "材料不够：扩建点要木头 2。");
+});
+
+test("木头或石头进库存后的下一天才出现粘土", () => {
+  const state = createRun(1, { layout: field });
+  const wood = state.buildings.find((b) => b.type === "wood");
+  const stone = state.buildings.find((b) => b.type === "stone");
+  wood.x = 0;
+  wood.y = 0;
+  stone.x = 7;
+  stone.y = 0;
+  night(state);
+  toPlace(state);
+  assert.ok((state.producedTotal.wood || 0) > 0);
+  assert.equal(state.collectedTotal.wood || 0, 0);
+  assert.equal(state.buildings.some((b) => b.type === "clay"), false);
+  wood.x = 0;
+  wood.y = 5;
+  night(state);
+  toPlace(state);
+  assert.ok((state.collectedTotal.wood || 0) > 0);
+  assert.equal(state.buildings.some((b) => b.type === "clay"), true);
+});
+
+test("砖窑拿不到粘土或粮食时标出缺少的材料", () => {
+  const state = createRun(1, { layout: field });
+  grantStock(state, "stone", 2);
+  state.blueprints.push("kiln");
+  const kiln = build(state, "kiln", 3, 5);
+  face(state, kiln, 1);
+  assert.equal(kilnShortage(state, kiln), "clay");
+  const clay = spawnNode(state, "clay");
+  state.sel = { kind: "board", uid: clay.uid };
+  assert.equal(tryPlace(state, 4, 5).ok, true);
+  assert.equal(kilnShortage(state, kiln), "food");
+  build(state, "hedge", 3, 6);
+  assert.equal(kilnShortage(state, kiln), null);
 });
 
 test("沙子和沙砾在粘土出现后的下一天出现，铜和锡在做出砖的当天结束出现", () => {

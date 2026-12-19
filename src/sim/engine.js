@@ -29,74 +29,42 @@ function dist(a, b) {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 }
 
-function turnsOf(path) {
-  let n = 0;
-  for (let i = 2; i < path.length; i++) {
-    const dx0 = path[i - 1].x - path[i - 2].x;
-    const dy0 = path[i - 1].y - path[i - 2].y;
-    const dx1 = path[i].x - path[i - 1].x;
-    const dy1 = path[i].y - path[i - 1].y;
-    if (dx0 !== dx1 || dy0 !== dy1) n += 1;
+function canExtend(route, next) {
+  if (route.some((p) => p.x === next.x && p.y === next.y)) return false;
+  const end = route[route.length - 1];
+  for (const p of route) {
+    if (p.x === end.x && p.y === end.y) continue;
+    if (dist(p, next) === 1) return false;
   }
-  return n;
+  return true;
 }
 
-function borderCells(w, h) {
-  const cells = [];
-  for (let x = 0; x < w; x++) {
-    cells.push({ x, y: 0 });
-    if (h > 1) cells.push({ x, y: h - 1 });
-  }
-  for (let y = 1; y < h - 1; y++) {
-    cells.push({ x: 0, y });
-    if (w > 1) cells.push({ x: w - 1, y });
-  }
-  return cells;
-}
-
-function tryWalk(rand, w, h, target) {
-  const borders = borderCells(w, h);
-  const start = borders[Math.floor(rand() * borders.length)];
-  const path = [{ x: start.x, y: start.y }];
-  const seen = new Set([key(start.x, start.y)]);
-  while (path.length < target) {
-    const cur = path[path.length - 1];
-    const prev = path.length > 1 ? path[path.length - 2] : null;
+function growRoute(rand, count) {
+  const route = [{ x: 0, y: 0 }];
+  while (route.length < count) {
+    const end = route[route.length - 1];
     const opts = [];
     for (const [dx, dy] of DIRS) {
-      const x = cur.x + dx;
-      const y = cur.y + dy;
-      if (x < 0 || y < 0 || x >= w || y >= h) continue;
-      if (seen.has(key(x, y))) continue;
-      let score = rand();
-      if (prev && (dx !== cur.x - prev.x || dy !== cur.y - prev.y)) score += 0.7;
-      opts.push({ x, y, score });
+      const next = { x: end.x + dx, y: end.y + dy };
+      if (canExtend(route, next)) opts.push(next);
     }
     if (!opts.length) return null;
-    opts.sort((a, b) => b.score - a.score);
-    const pick = opts[0];
-    seen.add(key(pick.x, pick.y));
-    path.push({ x: pick.x, y: pick.y });
+    route.push(opts[Math.floor(rand() * opts.length)]);
   }
-  if (turnsOf(path) < 2) return null;
-  return path;
+  return route;
 }
 
-function fallbackPath(w, h) {
-  const path = [];
-  const bend = Math.min(2, w - 1);
-  for (let x = 0; x <= bend; x++) path.push({ x, y: 1 });
-  for (let y = 2; y <= h - 2; y++) path.push({ x: bend, y });
-  for (let x = bend + 1; x < w; x++) path.push({ x, y: h - 2 });
-  return path;
+function fallbackRoute(count) {
+  const route = [];
+  for (let i = 0; i < count; i++) route.push({ x: i, y: 0 });
+  return route;
 }
 
-function checkPath(path, w, h) {
+function checkPath(path) {
   if (!path || path.length < 2) throw new Error("来路太短");
   const seen = new Set();
   for (let i = 0; i < path.length; i++) {
     const p = path[i];
-    if (p.x < 0 || p.y < 0 || p.x >= w || p.y >= h) throw new Error("来路超出棋盘");
     const id = key(p.x, p.y);
     if (seen.has(id)) throw new Error("来路重叠");
     seen.add(id);
@@ -104,29 +72,27 @@ function checkPath(path, w, h) {
   }
 }
 
-function plainMap(w, h, path) {
-  checkPath(path, w, h);
-  const terrain = [];
-  for (let y = 0; y < h; y++) terrain[y] = Array(w).fill("plain");
+function openMap(path) {
+  checkPath(path);
   const core = path[path.length - 1];
-  return { id: "route", name: "", w, h, terrain, path, core: { x: core.x, y: core.y } };
+  return { id: "route", name: "", path, core: { x: core.x, y: core.y } };
 }
 
 export function generateRoute(seed, board = run.board) {
   const rand = rngOf(seed);
   const minLen = board.minPath;
   const maxLen = board.maxPath;
-  for (let attempt = 0; attempt < 60; attempt++) {
-    const target = minLen + Math.floor(rand() * (maxLen - minLen + 1));
-    const path = tryWalk(rand, board.w, board.h, target);
-    if (path) return plainMap(board.w, board.h, path);
+  const count = minLen + Math.floor(rand() * (maxLen - minLen + 1));
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const grown = growRoute(rand, count);
+    if (grown) return openMap(grown.reverse());
   }
-  return plainMap(board.w, board.h, fallbackPath(board.w, board.h));
+  return openMap(fallbackRoute(count).reverse());
 }
 
 function mapFromLayout(layout) {
   const path = layout.path.map((p) => ({ x: p.x, y: p.y }));
-  return plainMap(layout.w, layout.h, path);
+  return openMap(path);
 }
 
 function onPathMap(map, x, y) {
@@ -138,7 +104,6 @@ function openness(map, x, y, other) {
   for (const [dx, dy] of DIRS) {
     const nx = x + dx;
     const ny = y + dy;
-    if (nx < 0 || ny < 0 || nx >= map.w || ny >= map.h) continue;
     if (onPathMap(map, nx, ny)) continue;
     if (other && other.x === nx && other.y === ny) continue;
     n += 1;
@@ -146,16 +111,52 @@ function openness(map, x, y, other) {
   return n;
 }
 
-function blanksOf(map, buildingsOnIt) {
-  const taken = new Set(buildingsOnIt.map((b) => key(b.x, b.y)));
+export function zoneTiles(state) {
+  const seen = new Set();
   const tiles = [];
-  for (let y = 0; y < map.h; y++) {
-    for (let x = 0; x < map.w; x++) {
-      if (onPathMap(map, x, y) || taken.has(key(x, y))) continue;
-      tiles.push({ x, y });
+  const add = (x, y) => {
+    const id = key(x, y);
+    if (seen.has(id) || !inBuildZone(state, x, y)) return;
+    seen.add(id);
+    tiles.push({ x, y });
+  };
+  const radius = buildRadius(state);
+  for (const p of state.map.path) {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (Math.abs(dx) + Math.abs(dy) <= radius) add(p.x + dx, p.y + dy);
+      }
+    }
+  }
+  for (const b of state.buildings) {
+    const expand = buildings[b.type]?.anchor?.expand || 0;
+    for (let dy = -expand; dy <= expand; dy++) {
+      for (let dx = -expand; dx <= expand; dx++) {
+        if (Math.abs(dx) + Math.abs(dy) <= expand) add(b.x + dx, b.y + dy);
+      }
     }
   }
   return tiles;
+}
+
+export function mapBounds(state) {
+  const tiles = zoneTiles(state);
+  let minX = state.map.core.x;
+  let minY = state.map.core.y;
+  let maxX = state.map.core.x;
+  let maxY = state.map.core.y;
+  for (const t of tiles) {
+    if (t.x < minX) minX = t.x;
+    if (t.y < minY) minY = t.y;
+    if (t.x > maxX) maxX = t.x;
+    if (t.y > maxY) maxY = t.y;
+  }
+  return { minX, minY, maxX, maxY, w: maxX - minX + 1, h: maxY - minY + 1 };
+}
+
+function blanksOf(state) {
+  const taken = new Set(state.buildings.map((b) => key(b.x, b.y)));
+  return zoneTiles(state).filter((t) => !onPathMap(state.map, t.x, t.y) && !taken.has(key(t.x, t.y)));
 }
 
 function eraOf(state) {
@@ -186,22 +187,20 @@ export function buildRadius(state) {
 }
 
 export function inBuildZone(state, x, y) {
-  if (x < 0 || y < 0 || x >= state.map.w || y >= state.map.h) return false;
   const radius = buildRadius(state);
   if (dist({ x, y }, state.map.core) <= radius) return true;
   if (state.map.path.some((p) => dist(p, { x, y }) <= radius)) return true;
   for (const b of state.buildings) {
     const def = buildings[b.type];
     if (!def) continue;
-    if (def.collect && dist(b, { x, y }) <= radius) return true;
     if (def.anchor && dist(b, { x, y }) <= def.anchor.expand) return true;
   }
   return false;
 }
 
 function placeStartNodes(state) {
-  const open = blanksOf(state.map, state.buildings).filter((t) => inBuildZone(state, t.x, t.y));
-  const pool = open.length >= 2 ? open : blanksOf(state.map, state.buildings);
+  const open = blanksOf(state);
+  const pool = open;
   const gap = run.board.nodeGap;
   let best = null;
   for (let i = 0; i < pool.length; i++) {
@@ -245,6 +244,7 @@ export function createRun(seed = 1, opts = {}) {
     producedTotal: {},
     collectedToday: {},
     collectedTotal: {},
+    stock: {},
     clayDay: null,
     eraChoiceFrom: null,
     starvedToday: 0,
@@ -373,7 +373,6 @@ export function anchorQuota(state, type) {
 export function canPlace(state, type, x, y, ignoreUid = null) {
   const def = buildings[type];
   if (!def || def.fixed) return false;
-  if (x < 0 || y < 0 || x >= state.map.w || y >= state.map.h) return false;
   if (isCoreTile(state, x, y)) return false;
   if (state.buildings.some((b) => b.x === x && b.y === y && b.uid !== ignoreUid)) return false;
   if (!inBuildZone(state, x, y)) return false;
@@ -435,7 +434,6 @@ export function facingFor(state, type, x, y) {
   for (let f = 0; f < 4; f++) {
     const tx = x + DIRS[f][0];
     const ty = y + DIRS[f][1];
-    if (tx < 0 || ty < 0 || tx >= state.map.w || ty >= state.map.h) continue;
     const other = buildingAt(state, tx, ty);
     if (!other) continue;
     let s = 0;
@@ -457,36 +455,19 @@ export function facingFor(state, type, x, y) {
   return bestF;
 }
 
-function collectorOf(state) {
-  return state.buildings.find((b) => buildings[b.type].collect) || null;
-}
-
 function spendStock(state, cost) {
   if (!canAfford(state, cost)) return false;
-  const zones = coverageZones(state);
-  for (const [mat, needStart] of Object.entries(cost || {})) {
-    let left = needStart;
-    const holders = state.buildings
-      .filter((b) => nearestZone(zones, b.x, b.y) && (b.buffer[mat] || 0) > 0)
-      .sort((a, b) => Number(!!buildings[b.type].collect) - Number(!!buildings[a.type].collect));
-    for (const b of holders) {
-      const take = Math.min(left, b.buffer[mat] || 0);
-      b.buffer[mat] -= take;
-      if (b.buffer[mat] <= 0) delete b.buffer[mat];
-      left -= take;
-      if (left <= 0) break;
-    }
-    if (left > 0) return false;
+  for (const [mat, n] of Object.entries(cost || {})) {
+    state.stock[mat] = (state.stock[mat] || 0) - n;
+    if (state.stock[mat] <= 0) delete state.stock[mat];
   }
   return true;
 }
 
 function refundStock(state, cost) {
-  const dest = collectorOf(state);
-  if (!dest) return;
   for (const [mat, n] of Object.entries(cost || {})) {
     if (!n) continue;
-    dest.buffer[mat] = (dest.buffer[mat] || 0) + n;
+    state.stock[mat] = (state.stock[mat] || 0) + n;
   }
 }
 
@@ -600,7 +581,9 @@ export function beginWork(state) {
     b.adjusted = false;
     b.upgradedToday = 0;
     b.upgradePaid = {};
+    b.steaming = false;
   }
+  runBoilers(state);
   state.phase = "work";
   state.tick = 0;
   state.sel = null;
@@ -749,7 +732,13 @@ export function runOneTick(state) {
       events.push({ type: "produce", x: b.x, y: b.y, uid: b.uid, material: def.pump.material, amount });
       continue;
     }
-    if (def.recipe) events.push(...runRecipe(state, b, def));
+    if (def.recipe) {
+      if (def.needsSteam && !b.steaming) {
+        events.push({ type: "idle", x: b.x, y: b.y, uid: b.uid, reason: "steam" });
+        continue;
+      }
+      events.push(...runRecipe(state, b, def));
+    }
   }
   return events;
 }
@@ -788,11 +777,50 @@ function workshopConnected(state, engine, workshop) {
   return dist(engine, workshop) === 1 || sameZone(state, engine, workshop);
 }
 
+function boilerCanFeed(state, boiler) {
+  const spec = buildings[boiler.type].boiler;
+  if (!spec) return false;
+  return !!findSource(state, boiler, {
+    port: spec.port || "front",
+    materials: [spec.material],
+    amount: spec.consume || 1,
+  });
+}
+
+function runBoilers(state) {
+  for (const b of state.buildings) {
+    const spec = buildings[b.type].boiler;
+    if (!spec) continue;
+    const src = findSource(state, b, {
+      port: spec.port || "front",
+      materials: [spec.material],
+      amount: spec.consume || 1,
+    });
+    if (!src) continue;
+    pullFrom(src, spec.consume || 1);
+    b.steaming = true;
+  }
+  for (const b of state.buildings) {
+    if (!buildings[b.type].needsSteam) continue;
+    b.steaming = state.buildings.some((other) => buildings[other.type].boiler && other.steaming && dist(other, b) === 1);
+  }
+}
+
+export function steamMissing(state, building) {
+  if (!building || !buildings[building.type]?.needsSteam) return false;
+  if (state.phase !== "place") return !building.steaming;
+  return !state.buildings.some((other) => buildings[other.type].boiler && dist(other, building) === 1 && boilerCanFeed(state, other));
+}
+
 export function runDayDrives(state) {
   const events = [];
   for (const b of state.buildings) {
     const drive = buildings[b.type].drive;
     if (!drive) continue;
+    if (buildings[b.type].needsSteam && !b.steaming) {
+      events.push({ type: "idle", x: b.x, y: b.y, uid: b.uid, reason: "steam" });
+      continue;
+    }
     const src = findSource(state, b, {
       port: drive.port || "front",
       materials: [drive.material],
@@ -816,6 +844,9 @@ export function runDayDrives(state) {
 }
 
 function runRecipe(state, b, def) {
+  if (def.needsSteam && !b.steaming) {
+    return [{ type: "idle", x: b.x, y: b.y, uid: b.uid, reason: "steam" }];
+  }
   const recipe = def.recipe;
   let primarySpec = recipe.primary;
   let output = recipe.output;
@@ -903,6 +934,7 @@ function auraBonus(state, building) {
   for (const other of state.buildings) {
     const aura = buildings[other.type].aura;
     if (!aura || other.uid === building.uid) continue;
+    if (buildings[other.type].needsSteam && !other.steaming) continue;
     if (!auraTouches(state, other, building, aura)) continue;
     const stock = other.buffer[aura.material] || 0;
     add += Math.min(aura.cap, Math.floor(stock / aura.per)) * aura.add;
@@ -980,9 +1012,11 @@ export function supplyLink(state, building) {
     ? { port: def.military.port, materials: [towerAmmo(state)], amount: 1 }
     : def.recipe
       ? { port: def.recipe.primary.port, materials: recipeMaterials(state, def), amount: 1, reach: def.recipe.primary.reach }
-      : def.drive
+        : def.drive
         ? { port: def.drive.port || "front", materials: [def.drive.material], amount: def.drive.consume || 1 }
-        : null;
+        : def.boiler
+          ? { port: def.boiler.port || "front", materials: [def.boiler.material], amount: def.boiler.consume || 1 }
+          : null;
   if (!spec) return null;
   const dir = DIRS[building.facing] || [0, 0];
   const tx = building.x + dir[0];
@@ -1000,6 +1034,23 @@ export function supplyLink(state, building) {
   };
 }
 
+function canObtain(state, building, port, mats, reach = 1) {
+  for (const other of state.buildings) {
+    if (!portOk(state, building, other, port, reach)) continue;
+    if (mats.some((mat) => produces(other, mat) || (other.buffer[mat] || 0) > 0)) return true;
+  }
+  return false;
+}
+
+export function kilnShortage(state, building) {
+  if (!building || building.type !== "kiln") return null;
+  const def = buildings.kiln;
+  const primary = def.recipe.primary;
+  if (!canObtain(state, building, primary.port, primary.materials, primary.reach || 1)) return primary.materials[0];
+  if (def.labor && !canObtain(state, building, "any", [def.labor.material])) return def.labor.material;
+  return null;
+}
+
 function produces(building, material) {
   const def = buildings[building.type];
   const outs = def.node?.outs || def.produce?.outs || [];
@@ -1009,41 +1060,8 @@ function produces(building, material) {
   return def.recipe?.output?.material === material;
 }
 
-export function coverageZones(state) {
-  const sources = [];
-  const links = [];
-  for (const b of state.buildings) {
-    const def = buildings[b.type];
-    if (def.collect) sources.push(b);
-    else if (def.collectRelay) links.push(b);
-  }
-  const active = sources.map((b) => ({ b, radius: buildings[b.type].collect.radius }));
-  const used = new Set(sources.map((b) => b.uid));
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const b of links) {
-      if (used.has(b.uid)) continue;
-      if (!active.some((z) => dist(z.b, b) <= z.radius)) continue;
-      used.add(b.uid);
-      active.push({ b, radius: buildings[b.type].collectRelay.radius });
-      grew = true;
-    }
-  }
-  return active;
-}
-
-function nearestZone(zones, x, y) {
-  let best = null;
-  for (const z of zones) {
-    const d = Math.abs(z.b.x - x) + Math.abs(z.b.y - y);
-    if (d <= z.radius && (!best || d < best.d)) best = { b: z.b, radius: z.radius, d };
-  }
-  return best;
-}
-
 export function isCovered(state, x, y) {
-  return !!nearestZone(coverageZones(state), x, y);
+  return inBuildZone(state, x, y);
 }
 
 export function isOutsideProducer(state, building) {
@@ -1051,7 +1069,7 @@ export function isOutsideProducer(state, building) {
   const def = buildings[building.type];
   if (def?.node && !(def.node.outs || []).length) return false;
   if (!def?.node && !def?.produce && !def?.recipe && !def?.pump) return false;
-  return !isCovered(state, building.x, building.y);
+  return !inBuildZone(state, building.x, building.y);
 }
 
 export function outsideProducers(state) {
@@ -1059,16 +1077,13 @@ export function outsideProducers(state) {
 }
 
 function sweep(state) {
-  const zones = coverageZones(state);
-  if (!zones.length) return;
   for (const b of state.buildings) {
-    const zone = nearestZone(zones, b.x, b.y);
-    if (!zone || zone.b.uid === b.uid) continue;
+    if (!inBuildZone(state, b.x, b.y)) continue;
     const entries = Object.entries(b.buffer);
     if (!entries.length) continue;
     for (const [material, amount] of entries) {
       if (!amount) continue;
-      zone.b.buffer[material] = (zone.b.buffer[material] || 0) + amount;
+      state.stock[material] = (state.stock[material] || 0) + amount;
       state.collectedToday[material] = (state.collectedToday[material] || 0) + amount;
       state.collectedTotal[material] = (state.collectedTotal[material] || 0) + amount;
     }
@@ -1077,13 +1092,7 @@ function sweep(state) {
 }
 
 export function totalStock(state, material) {
-  let n = 0;
-  const zones = coverageZones(state);
-  for (const b of state.buildings) {
-    if (!nearestZone(zones, b.x, b.y)) continue;
-    n += b.buffer[material] || 0;
-  }
-  return n;
+  return state.stock[material] || 0;
 }
 
 export function stockSummary(state) {
@@ -1308,9 +1317,7 @@ function computeNote(state) {
 function spawnListed(state, types) {
   for (const type of types || []) {
     if (state.buildings.some((b) => b.type === type)) continue;
-    const open = blanksOf(state.map, state.buildings);
-    const inside = open.filter((t) => inBuildZone(state, t.x, t.y));
-    const tiles = inside.length ? inside : open;
+    const tiles = blanksOf(state);
     if (!tiles.length) continue;
     const i = Math.abs((state.seed + state.day * 17 + type.charCodeAt(0) * 13) % tiles.length);
     const spot = tiles[i];
@@ -1466,9 +1473,10 @@ function rollChoices(state, era) {
 
 export function describe(state) {
   const lines = [];
-  for (let y = 0; y < state.map.h; y++) {
+  const bounds = mapBounds(state);
+  for (let y = bounds.minY; y <= bounds.maxY; y++) {
     let line = "";
-    for (let x = 0; x < state.map.w; x++) {
+    for (let x = bounds.minX; x <= bounds.maxX; x++) {
       const b = buildingAt(state, x, y);
       if (b) line += buildings[b.type].fixed ? "C" : b.type[0];
       else if (onPath(state, x, y)) line += "·";
@@ -1497,8 +1505,7 @@ export function spawnNode(state, type) {
 }
 
 export function grantStock(state, material, amount) {
-  const dest = collectorOf(state);
-  if (!dest || amount <= 0) return false;
-  dest.buffer[material] = (dest.buffer[material] || 0) + amount;
+  if (amount <= 0) return false;
+  state.stock[material] = (state.stock[material] || 0) + amount;
   return true;
 }

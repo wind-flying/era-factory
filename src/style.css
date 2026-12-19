@@ -79,14 +79,14 @@ h1 {
   min-height: 0;
   display: grid;
   place-items: center;
-  overflow: auto;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
 }
 
 .frame {
   padding: 6px;
-  background: #2a231c;
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  background: transparent;
 }
 
 .board {
@@ -106,7 +106,7 @@ h1 {
 .tile.path { background: var(--path); }
 .tile.core { background: var(--core); }
 .tile.zone { box-shadow: inset 0 0 0 1px rgba(255, 246, 223, 0.35); }
-.tile.offzone { filter: brightness(0.72); }
+.tile.hidden { visibility: hidden; pointer-events: none; background: transparent; box-shadow: none; }
 .tile.preview-zone { outline: 2px dashed #f2d48a; outline-offset: -4px; }
 .tile.linked { outline: 2px solid #7dcea0; outline-offset: -5px; }
 .tile.aim-bad { outline: 3px solid #c4472d; outline-offset: -4px; }
@@ -294,7 +294,7 @@ h1 {
   to { opacity: 0; transform: translate(-50%, -22px); }
 }
 
-.play { position: relative; }
+.play { position: relative; transform-origin: center center; }
 .play.shake { animation: shake 180ms linear; }
 .fx { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
 .beam {
@@ -358,6 +358,35 @@ h1 {
 
 .chip svg { width: 40px; height: 40px; }
 .chip.on { border-color: var(--gold); }
+
+.card-preview {
+  position: fixed;
+  z-index: 8;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border-radius: 10px;
+  background: #f6efe2;
+  color: var(--ink);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+.card-look { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 72px; font-size: 13px; }
+.card-look svg { width: 48px; height: 48px; }
+.shape-grid { display: grid; grid-template-columns: repeat(var(--cols), 28px); gap: 2px; }
+.shape {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 3px;
+  background: #e7d3ae;
+}
+.shape.empty { background: transparent; }
+.shape.self { background: #f2d48a; }
+.shape.front { background: #fff6df; outline: 2px solid #c48445; }
+.shape.buff, .shape.range { background: #f2d48a; outline: 2px dashed #8a5a12; }
+.shape svg { width: 100%; height: 100%; }
 .chip em { font-style: normal; font-size: 11px; color: #8a3b12; }
 
 .cards {

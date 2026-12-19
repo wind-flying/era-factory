@@ -1,5 +1,5 @@
 import { buildingBrief, buildingDetail, buildings, costText, eras, run, strings } from "../data/content.js";
-import { anchorQuota, buildCost, canUpgrade, onPath, outsideProducers, selectedType, supplyLink, upgradeCost } from "../sim/engine.js";
+import { anchorQuota, buildCost, canUpgrade, onPath, selectedType, supplyLink, upgradeCost } from "../sim/engine.js";
 
 export function guideFor(state, { hint = "", invalid = false, fail = "", pick = "" } = {}) {
   const g = strings.guides;
@@ -23,12 +23,14 @@ export function guideFor(state, { hint = "", invalid = false, fail = "", pick = 
   }
 
   const type = selectedType(state);
-  const outside = outsideProducers(state).length;
-  const openingReady = state.buildings.some((b) => b.type === "hut") && state.buildings.some((b) => b.type === "hedge");
+  const openingReady = state.buildings.some((b) => b.type === "hedge");
   let main = state.day === 1 && !openingReady ? g.day1 : state.day > run.openingSafeDays ? g.wave : g.place;
   if (state.justEra) main = eras[state.era].notice;
   const bits = [];
   if (state.day === 1 && !openingReady && type) bits.push(buildingBrief(type));
+  if (type === "stake" && state.sel?.kind === "blueprint" && !(state.day === 1 && !openingReady)) {
+    return { main: buildingBrief("stake"), sub: "" };
+  }
   if (type && !(state.day === 1 && !openingReady)) {
     main = buildingBrief(type);
     bits.push(buildingDetail(type));
@@ -46,7 +48,6 @@ export function guideFor(state, { hint = "", invalid = false, fail = "", pick = 
   }
 
   let sub = bits.filter(Boolean).join("");
-  if (outside && !sub) sub = g.outside;
   const note = state.note && strings.notes[state.note];
   if (!sub && note && note !== main) sub = note;
   if (!sub && hint) sub = hint;
