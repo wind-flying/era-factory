@@ -21,6 +21,7 @@ import {
   inBuildZone,
   kilnShortage,
   mapBounds,
+  nodeQuota,
   onPath,
   steamMissing,
   resolveUntilDecision,
@@ -397,11 +398,20 @@ function statusHtml() {
 }
 
 function chip(type) {
+  const def = buildings[type];
   const on = state.sel?.kind === "blueprint" && state.sel.type === type;
+  const quota = anchorQuota(state, type) || nodeQuota(state, type);
   const cost = costText(buildCost(state, type));
-  const quota = anchorQuota(state, type);
-  const extra = quota ? `还能放${quota.left}座` : cost === "不用花库存" ? "不用花" : cost;
-  return `<button type="button" class="chip${on ? " on" : ""}" data-blue="${esc(type)}">${glyph(type)}<span>${esc(buildings[type].name)}</span><em>${esc(extra)}</em></button>`;
+  const full = !!quota && quota.left <= 0;
+  const extra = quota
+    ? full
+      ? "已经放满"
+      : `还能放${quota.left}座`
+    : cost === "不用花库存"
+      ? "不用花"
+      : cost;
+  const cls = `chip${def.node ? " node" : ""}${on ? " on" : ""}${full ? " full" : ""}`;
+  return `<button type="button" class="${cls}" data-blue="${esc(type)}"${full ? " disabled" : ""}>${glyph(type)}<span>${esc(def.name)}</span><em>${esc(extra)}</em></button>`;
 }
 
 function canRotate() {
