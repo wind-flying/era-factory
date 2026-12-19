@@ -346,6 +346,12 @@ export function buildCost(state, type) {
       cost[mat] = (cost[mat] || 0) + n;
     }
   }
+  const later = def.costWhenProduced;
+  if (later && (state.producedTotal[later.material] || 0) > 0) {
+    for (const [mat, n] of Object.entries(later.cost || {})) {
+      cost[mat] = (cost[mat] || 0) + n;
+    }
+  }
   return cost;
 }
 

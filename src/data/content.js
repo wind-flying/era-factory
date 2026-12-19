@@ -131,8 +131,9 @@ export const buildings = {
     facing: false,
     era: 0,
     anchor: { expand: 1, quota: 3 },
-    cost: { wood: 2, gravel: 1 },
+    cost: { wood: 2 },
     costStep: { wood: 2 },
+    costWhenProduced: { material: "gravel", cost: { gravel: 1 } },
     tags: ["anchor"],
   },
   post: {

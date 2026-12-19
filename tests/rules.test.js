@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { buildingBrief, buildingDetail, buildingText, buildings, eras, materials, strings } from "../src/data/content.js";
+import { buildingBrief, buildingDetail, buildingText, buildings, eras, materials, placeFailText, strings } from "../src/data/content.js";
 import {
   adjacencyBonus,
   anchorQuota,
@@ -189,7 +189,6 @@ test("建造范围限制落点，扩建点扩一格且结算后锁定不退名�
   readyStock(state);
   assert.equal(inBuildZone(state, 2, 4), false);
   grantStock(state, "wood", 8);
-  grantStock(state, "gravel", 1);
   const stake = build(state, "stake", 3, 5);
   assert.equal(inBuildZone(state, 3, 4), true);
   assert.equal(inBuildZone(state, 3, 3), false);
@@ -208,7 +207,7 @@ test("建造范围限制落点，扩建点扩一格且结算后锁定不退名�
   assert.equal(canMove(state, state.buildings.find((b) => b.type === "hut")), true);
 });
 
-test("解锁图纸后用库存建造，重复建造加价，第一座扩建点就要沙砾", () => {
+test("解锁图纸后用库存建造，重复建造加价，产出沙砾前扩建点只花木头", () => {
   const state = createRun(1, { layout: field });
   readyStock(state);
   grantStock(state, "stone", 12);
@@ -221,14 +220,15 @@ test("解锁图纸后用库存建造，重复建造加价，第一座扩建点�
   assert.equal(undoPlacement(state).ok, true);
   assert.equal(totalStock(state, "stone"), 12);
   build(state, "kiln", 3, 5);
-  assert.deepEqual(buildCost(state, "stake"), { wood: 2, gravel: 1 });
+  assert.deepEqual(buildCost(state, "stake"), { wood: 2 });
   grantStock(state, "wood", 8);
-  selectBlueprint(state, "stake");
-  assert.equal(tryPlace(state, 4, 5).reason, "cost");
-  grantStock(state, "gravel", 2);
   build(state, "stake", 4, 5);
+  assert.deepEqual(buildCost(state, "stake"), { wood: 4 });
+  state.producedTotal.gravel = 1;
   assert.deepEqual(buildCost(state, "stake"), { wood: 4, gravel: 1 });
   selectBlueprint(state, "stake");
+  assert.equal(tryPlace(state, 5, 4).reason, "cost");
+  grantStock(state, "gravel", 1);
   assert.equal(tryPlace(state, 5, 4).ok, true);
   state.era = 1;
   assert.deepEqual(buildCost(state, "kiln"), { stone: 4 });
@@ -240,7 +240,13 @@ test("材料不够时指出建筑和数量", () => {
   selectBlueprint(state, "stake");
   const res = tryPlace(state, 3, 5);
   assert.equal(res.reason, "cost");
-  assert.deepEqual(res.cost, { wood: 2, gravel: 1 });
+  assert.deepEqual(res.cost, { wood: 2 });
+  assert.equal(placeFailText("stake", "cost", res.cost), "材料不够：扩建点要木头 2。");
+  state.producedTotal.gravel = 1;
+  const later = tryPlace(state, 3, 5);
+  assert.equal(later.reason, "cost");
+  assert.deepEqual(later.cost, { wood: 2, gravel: 1 });
+  assert.equal(placeFailText("stake", "cost", later.cost), "材料不够：扩建点要木头 2，沙砾 1。");
 });
 
 test("图纸只在本局产出过所需材料后出现，拆掉产线也不会从记录里消失", () => {
@@ -423,7 +429,6 @@ test("砖炉用铜和锡做青铜，蒸汽时代也可以把铁做成钢", () =>
   grantStock(state, "sand", 1);
   state.blueprints.push("furnace");
   grantStock(state, "wood", 4);
-  grantStock(state, "gravel", 1);
   build(state, "stake", 3, 5);
   const furnace = build(state, "furnace", 4, 5);
   face(state, furnace, 1);
@@ -727,6 +732,27 @@ test("胜利要同一天收到不锈钢和聚氯乙烯，失败句子按哨塔�
   beginWork(low);
   resolveUntilDecision(low);
   assert.equal(low.ending.reason, "coreLow");
+});
+
+test("开局几天还没产出沙砾时，第一座扩建点只用木头就能放下", () => {
+  const state = createRun(1, { layout: field });
+  readyStock(state);
+  build(state, "hedge", 3, 5);
+  night(state);
+  toPlace(state);
+  assert.equal(state.producedTotal.gravel || 0, 0);
+  assert.deepEqual(buildCost(state, "stake"), { wood: 2 });
+  grantStock(state, "wood", 2);
+  const spot = [
+    [3, 5],
+    [4, 5],
+    [3, 4],
+    [2, 5],
+    [1, 4],
+  ].find(([x, y]) => canPlace(state, "stake", x, y));
+  assert.ok(spot, "need a tile for the first stake");
+  build(state, "stake", spot[0], spot[1]);
+  assert.equal(state.buildings.some((b) => b.type === "stake"), true);
 });
 
 test("沙子和沙砾在粘土出现后的下一天出现，铜和锡在做出砖的当天结束出现", () => {
