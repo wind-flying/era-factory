@@ -5,7 +5,9 @@
  */
 import { buildings, eras } from "../data/content.js";
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+/** 还能读回来的旧版本，读的时候顺手整理。 */
+const LEGACY_VERSIONS = [1];
 export const SAVE_KEY = "linfang-save";
 export const RESUMABLE_PHASES = ["place", "choice", "offer"];
 
@@ -38,6 +40,27 @@ export function serialize(state, at = Date.now()) {
   return JSON.stringify({ v: SAVE_VERSION, at, state });
 }
 
+/**
+ * 旧档整理。v1 的时候资源点会自己落在棋盘上，v2 起只发手牌卡。
+ * 读旧档时把地上的资源点收成卡，位置不再保留，玩家重新摆一次。
+ */
+function migrate(data) {
+  const state = data.state;
+  if (!state || typeof state !== "object") return state;
+  if (LEGACY_VERSIONS.includes(data.v)) {
+    const onBoard = Array.isArray(state.buildings) ? state.buildings : [];
+    for (const b of onBoard) {
+      if (!buildings[b.type]?.node) continue;
+      if (!Array.isArray(state.blueprints)) state.blueprints = [];
+      if (!state.blueprints.includes(b.type)) state.blueprints.push(b.type);
+    }
+    state.buildings = onBoard.filter((b) => !buildings[b.type]?.node);
+    // 四段改成一回合之后，日内进度没有意义了。
+    state.tick = 0;
+  }
+  return state;
+}
+
 export function parseSave(raw) {
   if (!raw) return { ok: false, error: "empty" };
   let data = null;
@@ -47,8 +70,8 @@ export function parseSave(raw) {
     return { ok: false, error: "json" };
   }
   if (!data || typeof data !== "object") return { ok: false, error: "json" };
-  if (data.v !== SAVE_VERSION) return { ok: false, error: "version" };
-  const problem = checkState(data.state);
+  if (data.v !== SAVE_VERSION && !LEGACY_VERSIONS.includes(data.v)) return { ok: false, error: "version" };
+  const problem = checkState(migrate(data));
   if (problem) return { ok: false, error: problem };
   return { ok: true, state: data.state, at: Number(data.at) || 0 };
 }

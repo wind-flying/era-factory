@@ -122,3 +122,27 @@ test("菜单摘要写的是天数、时代和建筑数", () => {
   assert.ok(info.eraName.length > 0);
   assert.equal(summary(null), null);
 });
+
+test("旧档里落在地上的资源点读回来会收成手牌卡", () => {
+  const state = played();
+  const legacy = JSON.parse(serialize(state));
+  legacy.v = 1;
+  legacy.state.tick = 2;
+  legacy.state.buildings.push({
+    uid: 900,
+    type: "wood",
+    x: 0,
+    y: 5,
+    facing: 0,
+    buffer: {},
+    level: 0,
+    committed: false,
+  });
+  const back = parseSave(JSON.stringify(legacy));
+  assert.equal(back.ok, true);
+  assert.equal(back.state.buildings.some((b) => b.type === "wood"), false);
+  assert.ok(back.state.blueprints.includes("wood"));
+  assert.equal(back.state.blueprints.filter((id) => id === "wood").length, 1);
+  assert.equal(back.state.tick, 0);
+  assert.ok(back.state.buildings.some((b) => b.type === "hedge"));
+});
