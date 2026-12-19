@@ -79,7 +79,7 @@ h1 {
   min-height: 0;
   display: grid;
   place-items: center;
-  overflow: hidden;
+  overflow: auto;
 }
 
 .frame {
@@ -126,13 +126,15 @@ h1 {
 .flag {
   position: absolute;
   z-index: 4;
-  font-size: max(8px, calc(var(--tile) * 0.16));
+  font-size: max(7px, calc(var(--tile) * 0.13));
   font-weight: 700;
   line-height: 1.15;
-  padding: 0 3px;
+  padding: 0 2px;
   border-radius: 2px;
   color: #fff;
   pointer-events: none;
+  max-width: calc(100% - 4px);
+  white-space: nowrap;
 }
 
 .flag.move { top: 2px; left: 2px; background: #2f6b38; }
@@ -240,13 +242,15 @@ h1 {
 .stocks span, .hp, .shots {
   background: rgba(28, 20, 14, 0.82);
   color: #fff6e8;
-  font-size: max(9px, calc(var(--tile) * 0.16));
+  font-size: max(8px, calc(var(--tile) * 0.14));
   line-height: 1.2;
   padding: 0 3px;
   border-radius: 2px;
+  white-space: nowrap;
 }
 
-.stocks .ingot, .hp { color: var(--gold-2); }
+.stocks .bronze, .stocks .steel, .stocks .aluminum, .stocks .stainless, .hp { color: var(--gold-2); }
+.stocks .left { color: #ffb4a8; }
 .hp { top: 2px; left: 2px; font-weight: 700; }
 .hp.low { color: #ffb4a8; }
 .shots { top: 2px; left: 2px; }
@@ -339,7 +343,7 @@ h1 {
 
 .chip {
   flex: none;
-  width: 88px;
+  width: 96px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -431,12 +435,17 @@ button.act:disabled { opacity: 0.4; cursor: default; }
   h1 { font-size: 18px; letter-spacing: 0.06em; }
   .status, .guide { font-size: 14px; }
   .sub { font-size: 13px; }
-  header { gap: 8px; }
+  header {
+    grid-template-columns: auto 1fr;
+    gap: 4px 8px;
+  }
+  .status { grid-column: 1 / -1; }
   .frame { padding: 6px; border-radius: 8px; }
-  .chip { width: 72px; }
+  .chip { width: 78px; }
   .chip em { font-size: 10px; }
   .chip svg { width: 32px; height: 32px; }
   .placebar { gap: 8px; }
+  .stage { place-items: start; }
   .dock { max-height: 46vh; overflow: hidden; }
   .sub { -webkit-line-clamp: 4; font-size: 13px; }
   .card { padding: 6px; }

@@ -109,7 +109,7 @@ export function play(act, log = false) {
   while (state.phase !== "win" && state.phase !== "lose" && guard < 24) {
     guard += 1;
     if (state.phase === "place") {
-      if (log) console.log(`-- 第${state.day}日 倍率${state.morningMult} 库存${totalStock(state, "ingot")} 血${state.coreHp}`);
+      if (log) console.log(`-- 第${state.day}日 倍率${state.morningMult} 库存${totalStock(state, "brick")} 血${state.coreHp}`);
       act(state);
       if (log) console.log(describe(state));
       beginWork(state);

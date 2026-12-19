@@ -1,4 +1,4 @@
-import { buildingBrief, buildings, costText, eras, materials, run, strings } from "../data/content.js";
+import { buildingBrief, buildings, costText, eras, materials, placeFailText, run, strings } from "../data/content.js";
 import {
   DIRS,
   adjacencyLinks,
@@ -6,6 +6,7 @@ import {
   beginWork,
   buildCost,
   buildingAt,
+  canEnterEra,
   canMove,
   canPlace,
   canUndo,
@@ -15,6 +16,7 @@ import {
   chooseOffer,
   clearSelection,
   createRun,
+  enterEra,
   facingFor,
   inBuildZone,
   isCovered,
@@ -50,6 +52,7 @@ let fast = sessionStorage.getItem("linfang-fast") === "1";
 let timer = 0;
 let invalidTimer = 0;
 let invalidUntil = 0;
+let failText = "";
 let choicePick = null;
 let floats = [];
 let shots = [];
@@ -63,6 +66,7 @@ function boot(seed) {
   stop();
   hover = null;
   invalidUntil = 0;
+  failText = "";
   choicePick = null;
   floats = [];
   shots = [];
@@ -95,7 +99,8 @@ function measureBoard() {
   const availH = Math.max(140, (stage?.clientHeight || 280) - frame);
   const w = state.map.w;
   const h = state.map.h;
-  const tile = Math.max(18, Math.floor(Math.min((availW - gap * (w - 1)) / w, (availH - gap * (h - 1)) / h)));
+  const fit = Math.floor(Math.min((availW - gap * (w - 1)) / w, (availH - gap * (h - 1)) / h));
+  const tile = Math.max(narrow() ? 52 : 18, fit);
   return { gap, tile };
 }
 
@@ -172,28 +177,29 @@ function stockHtml(b) {
   const rows = Object.entries(b.buffer)
     .filter(([, n]) => n > 0)
     .sort((a, c) => STOCK_ORDER.indexOf(a[0]) - STOCK_ORDER.indexOf(c[0]))
-    .slice(0, 3);
+    .slice(0, narrow() ? 2 : 3);
   if (!rows.length) return "";
   const covered = isCovered(state, b.x, b.y);
-  const tag = covered ? "库存" : "留下";
-  return `<span class="stocks">${rows.map(([m, n]) => `<span class="${m}">${tag}${esc(materials[m].name)}${n}</span>`).join("")}</span>`;
+  const lines = rows.map(([m, n]) => `<span class="${m}">${esc(strings.marks.stock)}${esc(materials[m].name)} ${n}</span>`);
+  if (!covered) lines.push(`<span class="left">${esc(strings.marks.left)}</span>`);
+  return `<span class="stocks">${lines.join("")}</span>`;
 }
 
 function moveMark(b) {
   if (!b || buildings[b.type].fixed || state.phase !== "place") return "";
-  if (!b.committed || b.adjusted || b.upgradedToday) return "可改";
-  if (canMove(state, b)) return "可挪";
-  return "锁";
+  if (!b.committed || b.adjusted || b.upgradedToday) return strings.marks.adjustable;
+  if (canMove(state, b)) return strings.marks.movable;
+  return strings.marks.locked;
 }
 
 function flags(b) {
   if (!b || buildings[b.type].fixed) return "";
   const bits = [];
   const mark = moveMark(b);
-  if (mark === "锁") bits.push(`<span class="flag lock">锁</span>`);
-  else if (mark) bits.push(`<span class="flag move">${mark}</span>`);
+  if (mark === strings.marks.locked) bits.push(`<span class="flag lock">${esc(mark)}</span>`);
+  else if (mark) bits.push(`<span class="flag move">${esc(mark)}</span>`);
   const link = buildings[b.type].facing ? supplyLink(state, b) : null;
-  if (link && !link.connected) bits.push(`<span class="flag dry">没接上</span>`);
+  if (link && !link.connected) bits.push(`<span class="flag dry">${esc(strings.marks.dry)}</span>`);
   if (b.level) bits.push(`<span class="flag lv">已升级</span>`);
   return bits.join("");
 }
@@ -279,14 +285,13 @@ function overlay(tile, gap) {
 }
 
 function statusHtml() {
-  const bits = [`第${state.day}天`];
-  if (state.era >= 1 || state.morningMult >= 2) bits.push(`<b>今天 ${state.morningMult} 倍</b>`);
-  if (state.era >= 1) bits.push("新时代");
+  const bits = [`第${state.day}天`, eras[state.era].name];
+  bits.push(`<b>今天 ${state.morningMult} 倍</b>`);
   const stock = stockSummary(state);
   const stockBits = STOCK_ORDER.filter((m) => stock[m]).map((m) => `${materials[m].name} ${stock[m]}`);
   bits.push(`${strings.stock} ${stockBits.length ? stockBits.join(" ") : "空"}`);
   const outside = outsideProducers(state).length;
-  if (state.phase === "place" && outside) bits.push(`范围外 ${outside} 处`);
+  if (state.phase === "place" && outside) bits.push(strings.marks.left);
   return bits.join('<i class="dot">·</i>');
 }
 
@@ -331,7 +336,8 @@ function dockHtml() {
   const undo = canUndo(state, selected);
   const up = selected && canUpgrade(state, selected);
   const undoUp = selected && canUndoUpgrade(state, selected);
-  return `<div class="placebar"><div class="hand">${state.blueprints.map(chip).join("")}</div><div class="actions">${undo ? `<button type="button" class="act quiet" data-act="undo">${esc(strings.undo)}</button>` : ""}${undoUp ? `<button type="button" class="act quiet" data-act="undo-up">${esc(strings.undoUpgrade)}</button>` : ""}${up ? `<button type="button" class="act quiet" data-act="upgrade">${esc(strings.upgrade)} ${esc(costText(upgradeCost(state, selected.type)))}</button>` : ""}${canRotate() ? `<button type="button" class="act quiet" data-act="rotate">${esc(strings.rotate)}</button>` : ""}<button type="button" class="act" data-act="start">${esc(strings.start)}</button></div></div>`;
+  const enter = canEnterEra(state) ? `<button type="button" class="act" data-act="enter-era">${esc(strings.enterAluminum)}</button>` : "";
+  return `<div class="placebar"><div class="hand">${state.blueprints.map(chip).join("")}</div><div class="actions">${undo ? `<button type="button" class="act quiet" data-act="undo">${esc(strings.undo)}</button>` : ""}${undoUp ? `<button type="button" class="act quiet" data-act="undo-up">${esc(strings.undoUpgrade)}</button>` : ""}${up ? `<button type="button" class="act quiet" data-act="upgrade">${esc(strings.upgrade)} ${esc(costText(upgradeCost(state, selected.type)))}</button>` : ""}${canRotate() ? `<button type="button" class="act quiet" data-act="rotate">${esc(strings.rotate)}</button>` : ""}${enter}<button type="button" class="act" data-act="start">${esc(strings.start)}</button></div></div>`;
 }
 
 function render() {
@@ -345,7 +351,7 @@ function render() {
   if (state.phase !== "choice" && state.phase !== "offer") choicePick = null;
   const invalid = now < invalidUntil;
   const hint = hover && state.phase === "place" && !buildingAt(state, hover.x, hover.y) ? terrainHint(state, hover.x, hover.y) : "";
-  const guide = guideFor(state, { hint, invalid, pick: choicePick || "" });
+  const guide = guideFor(state, { hint, invalid, fail: failText, pick: choicePick || "" });
   const m = metrics();
   const aim = aimAt();
   let tiles = "";
@@ -380,7 +386,7 @@ function pushFloats(events, born) {
     if (e.type === "produce" && e.amount > 0) {
       const name = materials[e.material]?.name || "";
       floats.push({ x: e.x, y: e.y, text: `+${e.amount}${name}`, kind: e.batch ? "batch" : "produce", born });
-    } else if (e.type === "starve") floats.push({ x: e.x, y: e.y, text: "没有粟", kind: "warn", born });
+    } else if (e.type === "starve") floats.push({ x: e.x, y: e.y, text: strings.notes.food, kind: "warn", born });
     else if (e.type === "path" || e.type === "core") floats.push({ x: e.x, y: e.y, text: `-${e.amount}`, kind: "hurt", born });
   }
 }
@@ -413,10 +419,14 @@ function onStart() {
   tickLoop();
 }
 
-function flashInvalid() {
-  invalidUntil = performance.now() + 1100;
+function flashInvalid(text) {
+  failText = text || strings.guides.invalid;
+  invalidUntil = performance.now() + 1400;
   clearTimeout(invalidTimer);
-  invalidTimer = setTimeout(render, 1100);
+  invalidTimer = setTimeout(() => {
+    failText = "";
+    render();
+  }, 1400);
   render();
 }
 
@@ -428,6 +438,7 @@ function onTile(x, y) {
     if (!(moving && b && b.uid === moving.uid)) {
       const res = tryPlace(state, x, y);
       if (res.ok) {
+        failText = "";
         render();
         return;
       }
@@ -437,7 +448,8 @@ function onTile(x, y) {
         return;
       }
       if (!b) {
-        flashInvalid();
+        const type = res.type || selectedType(state);
+        flashInvalid(placeFailText(type, res.reason, res.cost || (type ? buildCost(state, type) : {})));
         return;
       }
     }
@@ -474,6 +486,8 @@ function onAct(act) {
     if (choicePick && chooseOffer(state, choicePick).ok) render();
   } else if (act === "choose") {
     if (choicePick && choose(state, choicePick).ok) render();
+  } else if (act === "enter-era") {
+    if (enterEra(state).ok) render();
   } else if (act === "again") boot((state.seed + 1) % 100000);
 }
 

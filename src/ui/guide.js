@@ -1,32 +1,35 @@
-import { buildingBrief, buildingDetail, buildings, materials, run, strings } from "../data/content.js";
+import { buildingBrief, buildingDetail, buildings, costText, eras, run, strings } from "../data/content.js";
 import { anchorQuota, buildCost, canUpgrade, onPath, outsideProducers, selectedType, supplyLink, upgradeCost } from "../sim/engine.js";
-import { costText } from "../data/content.js";
 
-export function guideFor(state, { hint = "", invalid = false, pick = "" } = {}) {
+export function guideFor(state, { hint = "", invalid = false, fail = "", pick = "" } = {}) {
   const g = strings.guides;
-  if (state.phase === "place" && invalid) return { main: g.invalid, sub: "" };
+  if (state.phase === "place" && invalid) return { main: fail || g.invalid, sub: "" };
   if (state.phase === "win" || state.phase === "lose") {
-    return { main: endingText(state.ending.reason), sub: "" };
+    return { main: strings.endings[state.ending.reason] || "", sub: "" };
   }
-  if (state.phase === "choice") return { main: g.choice, sub: pick ? selectedText(pick) : "" };
+  if (state.phase === "choice") {
+    const era = eras[state.era];
+    return { main: era.choiceGuide || g.choice, sub: pick ? selectedText(pick) : era.notice || "" };
+  }
   if (state.phase === "offer") return { main: g.offer, sub: pick ? selectedText(pick) : "" };
   if (state.phase === "work") return { main: g.work, sub: "" };
   if (state.phase === "combat") return { main: g.combat, sub: "" };
 
   if (state.sel?.kind === "locked") {
     const b = state.buildings.find((item) => item.uid === state.sel.uid);
-    const def = buildings[b?.type];
     let main = g.locked;
-    if (def?.node) main = "结算后锁住了。要到更高的时代才能再挪。";
-    else if (def?.anchor) main = "结算后锁住了，不能再挪，名额也不退回。";
+    if (buildings[b?.type]?.node && state.era === 1 && ["iron", "copper", "tin"].includes(b.type)) main = g.lockedMetals;
     return { main, sub: b ? selectedText(b.type) : "" };
   }
 
   const type = selectedType(state);
   const outside = outsideProducers(state).length;
-  let main = state.day === 1 ? g.day1 : state.day > run.openingSafeDays ? g.wave : g.place;
+  const openingReady = state.buildings.some((b) => b.type === "hut") && state.buildings.some((b) => b.type === "hedge");
+  let main = state.day === 1 && !openingReady ? g.day1 : state.day > run.openingSafeDays ? g.wave : g.place;
+  if (state.justEra) main = eras[state.era].notice;
   const bits = [];
-  if (type) {
+  if (state.day === 1 && !openingReady && type) bits.push(buildingBrief(type));
+  if (type && !(state.day === 1 && !openingReady)) {
     main = buildingBrief(type);
     bits.push(buildingDetail(type));
     if (state.sel?.kind === "blueprint") {
@@ -37,30 +40,21 @@ export function guideFor(state, { hint = "", invalid = false, pick = "" } = {}) 
     const selected = state.sel?.kind === "board" ? state.buildings.find((b) => b.uid === state.sel.uid) : null;
     if (selected) {
       const link = supplyLink(state, selected);
-      if (link) main = link.connected ? "前面已经接到材料。" : "前面还没接到材料。旋转一下，或挪到旁边。";
-      if (link) bits.unshift(buildingBrief(type));
+      if (link && !link.connected) bits.unshift(strings.marks.dry);
       if (canUpgrade(state, selected)) bits.push(`升级要花：${costText(upgradeCost(state, selected.type))}。`);
     }
   }
 
   let sub = bits.filter(Boolean).join("");
-  if (outside && !sub) sub = `${g.outside}现在有 ${outside} 处。`;
+  if (outside && !sub) sub = g.outside;
   const note = state.note && strings.notes[state.note];
-  if (state.justEra || state.note === "eraUp") {
-    sub = [strings.notes.eraUp, sub].filter(Boolean).join(" ");
-    main = "进入新时代。";
-  } else if (!sub && note && note !== main) sub = note;
+  if (!sub && note && note !== main) sub = note;
   if (!sub && hint) sub = hint;
   return { main, sub };
 }
 
 function selectedText(id) {
   return `${buildingBrief(id)}${buildingDetail(id)}`;
-}
-
-function endingText(reason) {
-  if (reason === "win") return `今天收进库存的${materials[run.keyMaterial].name}达到 ${run.winAmount}，坊核还在。`;
-  return strings.endings[reason] || "";
 }
 
 export function terrainHint(state, x, y) {

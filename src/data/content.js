@@ -1,15 +1,27 @@
 /**
  * 邻坊的内容。规则在 src/sim/engine.js。
- * 建筑功能句由字段生成，不另写形容。
+ * 玩家看到的句子用这里的新名字。
  */
 
 export const materials = {
-  millet: { name: "粟" },
-  wood: { name: "薪" },
-  stone: { name: "石" },
-  ore: { name: "矿" },
-  coal: { name: "炭" },
-  ingot: { name: "锭" },
+  food: { name: "粮食" },
+  wood: { name: "木头" },
+  stone: { name: "石头" },
+  clay: { name: "粘土" },
+  sand: { name: "沙子" },
+  gravel: { name: "沙砾" },
+  brick: { name: "砖" },
+  copper: { name: "铜" },
+  tin: { name: "锡" },
+  bronze: { name: "青铜" },
+  coal: { name: "煤炭" },
+  iron: { name: "铁" },
+  steel: { name: "钢" },
+  oil: { name: "石油" },
+  aluminum: { name: "铝" },
+  polyethylene: { name: "聚乙烯" },
+  stainless: { name: "不锈钢" },
+  pvc: { name: "聚氯乙烯" },
 };
 
 export const terrains = {
@@ -19,42 +31,92 @@ export const terrains = {
 
 export const eras = [
   {
-    id: "rough",
-    name: "粗作",
-    capabilities: [],
+    id: "stone",
+    name: "石器时代",
     economy: { stockStep: 6, multCap: 2, multAdd: 0 },
     buildRadius: 1,
     anchor: "stake",
     unlock: ["hut", "hedge", "stake"],
+    keyMaterial: "brick",
+    upgradeMaterial: "brick",
+    upgradeTypes: ["hedge", "kiln", "furnace"],
+    towerAmmo: "bronze",
+    notice: "开局有木头和石头。之后可以拿到粘土、沙子和沙砾。用粘土做砖。砖用来升级加工建筑，也用来做砖炉。挖到铜和锡，做成青铜，进入蒸汽时代。",
   },
   {
-    id: "smelt",
-    name: "冶事",
-    capabilities: ["side-port", "batch"],
+    id: "steam",
+    name: "蒸汽时代",
     economy: { stockStep: 4, multCap: 4, multAdd: 0 },
     buildRadius: 2,
     anchor: "post",
     unlock: ["post"],
-    upgradeMaterial: "ore",
-    trigger: { material: "ingot", amount: 1 },
-    choices: ["blast", "coke", "barn"],
+    keyMaterial: "bronze",
+    upgradeMaterial: "bronze",
+    upgradeTypes: ["hedge", "kiln", "furnace"],
+    towerAmmo: "bronze",
+    trigger: { material: "bronze", amount: 1 },
+    choices: ["blast", "coke", "barn", "join", "engine"],
     choiceCount: 3,
+    notice: "用青铜做蒸汽设备。加工更快，材料炼得更好。可以移动石头、木头和煤炭。挖到铁，用砖炉炼成钢。做出钢，进入钢铁时代。",
+    choiceGuide: "第一次做出了青铜。选一张图纸，之后用库存建造。",
+  },
+  {
+    id: "steel",
+    name: "钢铁时代",
+    economy: { stockStep: 4, multCap: 4, multAdd: 0 },
+    buildRadius: 3,
+    anchor: "steelpost",
+    unlock: ["steelpost"],
+    keyMaterial: "steel",
+    upgradeMaterial: "steel",
+    towerAmmo: "steel",
+    trigger: { material: "steel", amount: 1 },
+    choices: ["pump", "steelframe"],
+    choiceCount: 3,
+    notice: "钢用来做更好的机器。采出石油后，可以进入铝时代。",
+    choiceGuide: "第一次做出了钢。选一张图纸，之后用库存建造。",
+  },
+  {
+    id: "aluminum",
+    name: "铝时代",
+    economy: { stockStep: 4, multCap: 4, multAdd: 0 },
+    buildRadius: 4,
+    anchor: "alupost",
+    unlock: ["alupost"],
+    keyMaterial: "aluminum",
+    upgradeMaterial: "aluminum",
+    towerAmmo: "aluminum",
+    manual: true,
+    trigger: { material: "oil", amount: 1 },
+    choices: ["alufurnace", "refinery", "pairrack"],
+    choiceCount: 3,
+    notice: "从粘土提取铝。从石油炼出聚乙烯。聚乙烯是软塑料。铝和聚乙烯都做出来后，可以进入不锈钢时代。",
+    choiceGuide: "进入铝时代。选一张图纸，之后用库存建造。",
+  },
+  {
+    id: "stainless",
+    name: "不锈钢时代",
+    economy: { stockStep: 4, multCap: 4, multAdd: 0 },
+    buildRadius: 5,
+    anchor: "sspost",
+    unlock: ["sspost"],
+    keyMaterial: "stainless",
+    upgradeMaterial: "stainless",
+    towerAmmo: "stainless",
+    triggerAll: ["aluminum", "polyethylene"],
+    choices: ["ssfurnace", "pvcplant", "plasticbench"],
+    choiceCount: 3,
+    notice: "做出不锈钢和聚氯乙烯。聚氯乙烯是硬塑料。软塑料和硬塑料放在旁边配合使用。",
+    choiceGuide: "铝和聚乙烯都做出来了。选一张图纸，之后用库存建造。",
   },
 ];
 
-const ingotCatalyst = {
-  port: "side",
-  requires: "side-port",
-  options: {
-    wood: { per: 8, add: 1, cap: 1 },
-    coal: { per: 4, add: 1, cap: 3 },
-  },
-};
+const foodLabor = { material: "food", amount: 1 };
 
 export const buildings = {
   core: {
     id: "core",
-    name: "坊核",
+    name: "基地",
     place: "core",
     facing: false,
     fixed: true,
@@ -62,78 +124,160 @@ export const buildings = {
   },
   stake: {
     id: "stake",
-    name: "界桩",
+    name: "扩建点",
     place: "plain",
     facing: false,
     era: 0,
     anchor: { expand: 1, quota: 3 },
     cost: { wood: 2 },
     costStep: { wood: 2 },
+    extraFrom: { after: 1, cost: { gravel: 1 } },
     tags: ["anchor"],
   },
   post: {
     id: "post",
-    name: "界碑",
+    name: "大型扩建点",
     place: "plain",
     facing: false,
     era: 1,
     anchor: { expand: 2, quota: 2 },
-    cost: { stone: 3, ore: 1 },
-    costStep: { stone: 2, ore: 1 },
+    cost: { stone: 3, bronze: 1 },
+    costStep: { stone: 2, bronze: 1 },
+    tags: ["anchor"],
+  },
+  steelpost: {
+    id: "steelpost",
+    name: "钢铁扩建点",
+    place: "plain",
+    facing: false,
+    era: 2,
+    anchor: { expand: 2, quota: 2 },
+    cost: { steel: 2, stone: 2 },
+    costStep: { steel: 2, stone: 2 },
+    tags: ["anchor"],
+  },
+  alupost: {
+    id: "alupost",
+    name: "铝扩建点",
+    place: "plain",
+    facing: false,
+    era: 3,
+    anchor: { expand: 2, quota: 2 },
+    cost: { aluminum: 2, stone: 2 },
+    costStep: { aluminum: 2, stone: 2 },
+    tags: ["anchor"],
+  },
+  sspost: {
+    id: "sspost",
+    name: "不锈钢扩建点",
+    place: "plain",
+    facing: false,
+    era: 4,
+    anchor: { expand: 2, quota: 2 },
+    cost: { stainless: 2, stone: 2 },
+    costStep: { stainless: 2, stone: 2 },
     tags: ["anchor"],
   },
   hedge: {
     id: "hedge",
-    name: "谷篱",
+    name: "农田",
     place: "plain-or-path",
     facing: false,
     era: 0,
     freeCopies: 1,
     cost: { wood: 2 },
     costStep: { wood: 2 },
-    produce: { outs: [{ material: "millet", amount: 3 }] },
+    produce: { outs: [{ material: "food", amount: 3 }] },
     pathEffect: { damage: 5 },
     buff: { amount: 1, other: true },
     upgrade: { add: 1 },
     tags: ["labor"],
     offer: {
       requires: ["wood"],
-      affinity: { millet: 0.2 },
+      affinity: { food: 0.2 },
       starvedWeight: 6,
       minScore: 4,
     },
   },
   wood: {
     id: "wood",
-    name: "薪点",
+    name: "木头",
     place: "plain",
     facing: false,
     era: 0,
-    node: { eraTier: 0, outs: [{ material: "wood", amount: 2 }] },
+    node: { moveFromEra: 1, outs: [{ material: "wood", amount: 2 }] },
   },
   stone: {
     id: "stone",
-    name: "石点",
+    name: "石头",
     place: "plain",
     facing: false,
     era: 0,
-    node: { eraTier: 0, outs: [{ material: "stone", amount: 2 }] },
+    node: { moveFromEra: 1, outs: [{ material: "stone", amount: 2 }] },
+  },
+  clay: {
+    id: "clay",
+    name: "粘土",
+    place: "plain",
+    facing: false,
+    era: 0,
+    node: { moveFromEra: 1, outs: [{ material: "clay", amount: 2 }] },
+  },
+  sand: {
+    id: "sand",
+    name: "沙子",
+    place: "plain",
+    facing: false,
+    era: 0,
+    node: { moveFromEra: 1, outs: [{ material: "sand", amount: 2 }] },
+  },
+  gravel: {
+    id: "gravel",
+    name: "沙砾",
+    place: "plain",
+    facing: false,
+    era: 0,
+    node: { moveFromEra: 1, outs: [{ material: "gravel", amount: 2 }] },
+  },
+  copper: {
+    id: "copper",
+    name: "铜",
+    place: "plain",
+    facing: false,
+    era: 0,
+    node: { moveFromEra: 2, outs: [{ material: "copper", amount: 2 }] },
+  },
+  tin: {
+    id: "tin",
+    name: "锡",
+    place: "plain",
+    facing: false,
+    era: 0,
+    node: { moveFromEra: 2, outs: [{ material: "tin", amount: 2 }] },
   },
   coal: {
     id: "coal",
-    name: "炭点",
-    place: "plain",
-    facing: false,
-    era: 0,
-    node: { eraTier: 0, outs: [{ material: "coal", amount: 2 }] },
-  },
-  ore: {
-    id: "ore",
-    name: "矿点",
+    name: "煤炭",
     place: "plain",
     facing: false,
     era: 1,
-    node: { eraTier: 1, outs: [{ material: "ore", amount: 2 }] },
+    node: { moveFromEra: 1, outs: [{ material: "coal", amount: 2 }] },
+  },
+  iron: {
+    id: "iron",
+    name: "铁矿",
+    place: "plain",
+    facing: false,
+    era: 1,
+    node: { moveFromEra: 2, outs: [{ material: "iron", amount: 2 }] },
+  },
+  oilfield: {
+    id: "oilfield",
+    name: "油田",
+    place: "plain",
+    facing: false,
+    era: 2,
+    node: { moveFromEra: 3, outs: [] },
   },
   hut: {
     id: "hut",
@@ -156,7 +300,7 @@ export const buildings = {
   },
   span: {
     id: "span",
-    name: "扩程",
+    name: "收集延伸",
     place: "plain",
     facing: false,
     era: 0,
@@ -174,146 +318,23 @@ export const buildings = {
   },
   shed: {
     id: "shed",
-    name: "帮棚",
+    name: "工棚",
     place: "plain",
     facing: false,
     era: 0,
-    cost: { wood: 2, millet: 2 },
+    cost: { wood: 2, food: 2 },
     costStep: { wood: 2 },
     buff: { amount: 1, other: true },
     tags: ["support"],
     offer: {
-      requires: ["wood", "millet"],
-      affinity: { millet: 0.4 },
+      requires: ["wood", "food"],
+      affinity: { food: 0.4 },
       minScore: 3,
-    },
-  },
-  kiln: {
-    id: "kiln",
-    name: "石灶",
-    place: "plain",
-    facing: true,
-    era: 0,
-    cost: { stone: 2 },
-    costStep: { stone: 2 },
-    aim: { materials: ["stone"] },
-    labor: { material: "millet", amount: 1 },
-    upgrade: { add: 1 },
-    recipe: {
-      order: 2,
-      scale: "stock",
-      multCap: 2,
-      primary: { port: "front", materials: ["stone"], consume: 1 },
-      output: { material: "ingot", base: 1 },
-      catalyst: ingotCatalyst,
-    },
-    tags: ["furnace"],
-    offer: {
-      requires: ["stone", "millet"],
-      affinity: { stone: 2 },
-      minScore: 2,
-    },
-  },
-  blast: {
-    id: "blast",
-    name: "高炉",
-    place: "plain",
-    facing: true,
-    era: 1,
-    cost: { ore: 2, stone: 2 },
-    costStep: { ore: 2 },
-    aim: { materials: ["ore"] },
-    labor: { material: "millet", amount: 1 },
-    upgrade: { add: 1 },
-    recipe: {
-      order: 2,
-      scale: "stock",
-      primary: { port: "front", materials: ["ore"], consume: 1 },
-      output: { material: "ingot", base: 1 },
-      catalyst: ingotCatalyst,
-      pace: "surge",
-      batch: { requires: "batch", minMult: 2, inputAtLeast: 4, extraConsume: 1, bonus: 1 },
-    },
-    tags: ["furnace", "era-choice"],
-    offer: {
-      requires: ["ore", "millet"],
-      affinity: { ore: 2 },
-      minScore: 2,
-    },
-  },
-  coke: {
-    id: "coke",
-    name: "炭窑",
-    place: "plain",
-    facing: true,
-    era: 1,
-    cost: { wood: 3, stone: 1 },
-    costStep: { wood: 2 },
-    aim: { materials: ["wood"] },
-    upgrade: { add: 1 },
-    recipe: {
-      order: 1,
-      scale: "none",
-      primary: { port: "front", materials: ["wood"], consume: 1 },
-      output: { material: "coal", base: 2 },
-    },
-    tags: ["kiln", "era-choice"],
-    offer: {
-      requires: ["wood"],
-      affinity: { wood: 1.2 },
-      minScore: 2,
-    },
-  },
-  barn: {
-    id: "barn",
-    name: "谷廪",
-    place: "plain",
-    facing: true,
-    era: 1,
-    cost: { wood: 2, millet: 3 },
-    costStep: { millet: 2 },
-    aim: { materials: ["millet"] },
-    aura: { material: "millet", per: 4, add: 1, cap: 2, range: 1 },
-    recipe: {
-      order: 1,
-      scale: "none",
-      counts: false,
-      primary: { port: "front", reach: 2, materials: ["millet"], consume: 2 },
-      output: { material: "millet", base: 2 },
-    },
-    tags: ["store", "era-choice"],
-    offer: {
-      requires: ["millet"],
-      affinity: { millet: 0.4 },
-      minScore: 2,
-    },
-  },
-  join: {
-    id: "join",
-    name: "邻炉",
-    place: "plain",
-    facing: true,
-    era: 1,
-    cost: { coal: 2, ore: 1 },
-    costStep: { coal: 2 },
-    aim: { materials: ["coal"] },
-    recipe: {
-      order: 3,
-      scale: "none",
-      primary: { port: "front", materials: ["coal"], consume: 1 },
-      output: { material: "ingot", base: 1 },
-      besideUpgraded: { tag: "furnace", add: 2 },
-    },
-    tags: ["furnace"],
-    offer: {
-      requires: ["coal", "ore"],
-      affinity: { coal: 1, ore: 1 },
-      minScore: 2,
     },
   },
   relay: {
     id: "relay",
-    name: "枢桩",
+    name: "连接器",
     place: "plain",
     facing: false,
     era: 0,
@@ -329,25 +350,353 @@ export const buildings = {
       minScore: 3,
     },
   },
+  kiln: {
+    id: "kiln",
+    name: "砖窑",
+    place: "plain",
+    facing: true,
+    era: 0,
+    cost: { stone: 2 },
+    costStep: { stone: 2 },
+    aim: { materials: ["clay"] },
+    labor: foodLabor,
+    upgrade: { add: 1 },
+    recipe: {
+      order: 2,
+      scale: "none",
+      primary: { port: "front", materials: ["clay"], consume: 1 },
+      output: { material: "brick", base: 1 },
+    },
+    tags: ["furnace"],
+    offer: {
+      requires: ["clay"],
+      affinity: { clay: 2 },
+      minScore: 2,
+    },
+  },
+  furnace: {
+    id: "furnace",
+    name: "砖炉",
+    place: "plain",
+    facing: true,
+    era: 0,
+    cost: { brick: 3, stone: 2, sand: 1 },
+    costStep: { brick: 1 },
+    aim: { materials: ["copper", "iron"] },
+    labor: foodLabor,
+    upgrade: { add: 1 },
+    recipe: {
+      order: 3,
+      scale: "none",
+      primary: { port: "front", materials: ["copper"], consume: 1 },
+      side: { port: "side", materials: ["tin"], consume: 1 },
+      output: { material: "bronze", base: 1 },
+      alt: {
+        fromEra: 1,
+        primary: { port: "front", materials: ["iron"], consume: 1 },
+        output: { material: "steel", base: 1 },
+      },
+    },
+    tags: ["furnace"],
+    offer: {
+      requires: ["brick", "copper", "tin"],
+      affinity: { copper: 2, tin: 2 },
+      minScore: 2,
+    },
+  },
   tower: {
     id: "tower",
     name: "哨塔",
     place: "plain-or-path",
     facing: true,
     era: 0,
-    cost: { ingot: 2, wood: 1 },
-    costStep: { ingot: 2 },
-    aim: { materials: ["ingot"] },
-    upgrade: { add: 2, field: "damage" },
-    military: { range: 2, damage: 13, ammo: "ingot", port: "front", upkeep: 0.75 },
+    cost: { bronze: 2, wood: 1 },
+    costStep: { bronze: 2 },
+    aim: { materials: ["bronze"] },
+    military: { range: 2, damage: 13, port: "front", upkeep: 0.75 },
     tags: ["military"],
     offer: {
-      requires: ["ingot"],
-      affinity: { ingot: 3 },
+      requires: ["bronze"],
+      affinity: { bronze: 3 },
       minScore: 2,
       scaleWith: "highStock",
       scaleAt: 4,
       scaleWeight: 4,
+    },
+  },
+  coke: {
+    id: "coke",
+    name: "木炭窑",
+    place: "plain",
+    facing: true,
+    era: 1,
+    cost: { wood: 3, stone: 1 },
+    costStep: { wood: 2 },
+    aim: { materials: ["wood"] },
+    labor: foodLabor,
+    upgrade: { add: 1 },
+    recipe: {
+      order: 1,
+      scale: "none",
+      primary: { port: "front", materials: ["wood"], consume: 1 },
+      output: { material: "coal", base: 2 },
+    },
+    tags: ["kiln", "era-choice"],
+    offer: {
+      requires: ["wood"],
+      affinity: { wood: 1.2 },
+      minScore: 2,
+    },
+  },
+  blast: {
+    id: "blast",
+    name: "高炉",
+    place: "plain",
+    facing: true,
+    era: 1,
+    cost: { iron: 2, stone: 2 },
+    costStep: { iron: 2 },
+    aim: { materials: ["iron"] },
+    labor: foodLabor,
+    upgrade: { add: 1 },
+    recipe: {
+      order: 2,
+      scale: "none",
+      primary: { port: "front", materials: ["iron"], consume: 1 },
+      output: { material: "steel", base: 1 },
+      batch: { minMult: 2, inputAtLeast: 4, extraConsume: 1, bonus: 1 },
+    },
+    tags: ["furnace", "era-choice"],
+    offer: {
+      requires: ["iron"],
+      affinity: { iron: 2 },
+      minScore: 2,
+    },
+  },
+  join: {
+    id: "join",
+    name: "协作炉",
+    place: "plain",
+    facing: true,
+    era: 1,
+    cost: { coal: 2, iron: 1 },
+    costStep: { coal: 2 },
+    aim: { materials: ["coal"] },
+    labor: foodLabor,
+    upgrade: { add: 1 },
+    recipe: {
+      order: 3,
+      scale: "none",
+      primary: { port: "front", materials: ["coal"], consume: 1 },
+      output: { material: "steel", base: 1 },
+      besideUpgraded: { tag: "furnace", add: 2 },
+    },
+    tags: ["furnace", "era-choice"],
+    offer: {
+      requires: ["coal"],
+      affinity: { coal: 1, iron: 1 },
+      minScore: 2,
+    },
+  },
+  barn: {
+    id: "barn",
+    name: "粮仓",
+    place: "plain",
+    facing: true,
+    era: 1,
+    cost: { wood: 2, food: 3 },
+    costStep: { food: 2 },
+    aim: { materials: ["food"] },
+    aura: { material: "food", per: 4, add: 1, cap: 2, range: 1 },
+    recipe: {
+      order: 1,
+      scale: "none",
+      counts: false,
+      primary: { port: "front", reach: 2, materials: ["food"], consume: 2 },
+      output: { material: "food", base: 2 },
+    },
+    tags: ["store", "era-choice"],
+    offer: {
+      requires: ["food"],
+      affinity: { food: 0.4 },
+      minScore: 2,
+    },
+  },
+  engine: {
+    id: "engine",
+    name: "蒸汽机",
+    place: "plain",
+    facing: false,
+    era: 1,
+    cost: { bronze: 2, wood: 2 },
+    costStep: { bronze: 1 },
+    buff: { amount: 1, workshops: true },
+    tags: ["support", "era-choice"],
+    offer: {
+      requires: ["bronze"],
+      affinity: { bronze: 1 },
+      minScore: 2,
+    },
+  },
+  pump: {
+    id: "pump",
+    name: "抽油机",
+    place: "plain",
+    facing: false,
+    era: 2,
+    cost: { steel: 2, stone: 2 },
+    costStep: { steel: 1 },
+    pump: { near: "oilfield", material: "oil", amount: 2 },
+    upgrade: { add: 1 },
+    tags: ["era-choice"],
+    offer: {
+      requires: ["steel"],
+      affinity: { steel: 1 },
+      minScore: 2,
+    },
+  },
+  steelframe: {
+    id: "steelframe",
+    name: "钢架工坊",
+    place: "plain",
+    facing: false,
+    era: 2,
+    cost: { steel: 3 },
+    costStep: { steel: 1 },
+    buff: { amount: 1, workshops: true, upgradedExtra: 1 },
+    tags: ["support", "era-choice"],
+    offer: {
+      requires: ["steel"],
+      affinity: { steel: 1 },
+      minScore: 2,
+    },
+  },
+  alufurnace: {
+    id: "alufurnace",
+    name: "炼铝炉",
+    place: "plain",
+    facing: true,
+    era: 3,
+    cost: { steel: 2, brick: 2 },
+    costStep: { steel: 1 },
+    aim: { materials: ["clay"] },
+    labor: foodLabor,
+    upgrade: { add: 1 },
+    recipe: {
+      order: 2,
+      scale: "none",
+      primary: { port: "front", materials: ["clay"], consume: 2 },
+      output: { material: "aluminum", base: 1 },
+    },
+    tags: ["furnace", "era-choice"],
+    offer: {
+      requires: ["clay", "steel"],
+      affinity: { clay: 2 },
+      minScore: 2,
+    },
+  },
+  refinery: {
+    id: "refinery",
+    name: "炼油厂",
+    place: "plain",
+    facing: true,
+    era: 3,
+    cost: { steel: 2, stone: 2 },
+    costStep: { steel: 1 },
+    aim: { materials: ["oil"] },
+    labor: foodLabor,
+    upgrade: { add: 1 },
+    recipe: {
+      order: 2,
+      scale: "none",
+      primary: { port: "front", materials: ["oil"], consume: 2 },
+      output: { material: "polyethylene", base: 1 },
+    },
+    tags: ["furnace", "era-choice"],
+    offer: {
+      requires: ["oil"],
+      affinity: { oil: 2 },
+      minScore: 2,
+    },
+  },
+  pairrack: {
+    id: "pairrack",
+    name: "配合架",
+    place: "plain",
+    facing: false,
+    era: 3,
+    cost: { aluminum: 1, polyethylene: 1 },
+    costStep: { aluminum: 1 },
+    pairBuff: { types: ["alufurnace", "refinery"], add: 1 },
+    tags: ["support", "era-choice"],
+    offer: {
+      requiresAny: ["aluminum", "polyethylene"],
+      affinity: { aluminum: 1, polyethylene: 1 },
+      minScore: 2,
+    },
+  },
+  ssfurnace: {
+    id: "ssfurnace",
+    name: "不锈钢炉",
+    place: "plain",
+    facing: true,
+    era: 4,
+    cost: { steel: 3, aluminum: 1 },
+    costStep: { steel: 1 },
+    aim: { materials: ["steel"] },
+    labor: foodLabor,
+    upgrade: { add: 1 },
+    recipe: {
+      order: 2,
+      scale: "none",
+      primary: { port: "front", materials: ["steel"], consume: 2 },
+      output: { material: "stainless", base: 1 },
+    },
+    tags: ["furnace", "era-choice"],
+    offer: {
+      requires: ["steel", "aluminum"],
+      affinity: { steel: 2 },
+      minScore: 2,
+    },
+  },
+  pvcplant: {
+    id: "pvcplant",
+    name: "硬塑料厂",
+    place: "plain",
+    facing: true,
+    era: 4,
+    cost: { steel: 2, polyethylene: 1 },
+    costStep: { steel: 1 },
+    aim: { materials: ["oil"] },
+    labor: foodLabor,
+    upgrade: { add: 1 },
+    recipe: {
+      order: 2,
+      scale: "none",
+      primary: { port: "front", materials: ["oil"], consume: 2 },
+      output: { material: "pvc", base: 1 },
+    },
+    tags: ["furnace", "era-choice"],
+    offer: {
+      requires: ["oil", "polyethylene"],
+      affinity: { oil: 2 },
+      minScore: 2,
+    },
+  },
+  plasticbench: {
+    id: "plasticbench",
+    name: "塑料配合台",
+    place: "plain",
+    facing: false,
+    era: 4,
+    cost: { polyethylene: 1, pvc: 1 },
+    costStep: { polyethylene: 1 },
+    pairBuff: { outputs: ["polyethylene", "pvc"], add: 1 },
+    tags: ["support", "era-choice"],
+    offer: {
+      requires: ["polyethylene", "pvc"],
+      affinity: { polyethylene: 1, pvc: 1 },
+      minScore: 2,
     },
   },
 };
@@ -356,8 +705,6 @@ export const run = {
   ticksPerDay: 4,
   openingSafeDays: 1,
   coreHp: 42,
-  keyMaterial: "ingot",
-  winAmount: 20,
   readyMult: 4,
   offerCount: 3,
   enemyAttack: 20,
@@ -365,7 +712,18 @@ export const run = {
   upgradeCost: { base: 1, step: 1 },
   board: { w: 10, h: 8, minPath: 10, maxPath: 14, nodeGap: 4 },
   startNodes: ["wood", "stone"],
-  eraSpawns: { 1: ["coal", "ore"] },
+  eraSpawns: { 1: ["coal", "iron"], 2: ["oilfield"] },
+  progressNodes: {
+    clayAfterCollect: ["wood", "stone"],
+    clay: ["clay"],
+    afterClay: ["sand", "gravel"],
+    metalsAfter: "brick",
+    metals: ["copper", "tin"],
+  },
+  win: {
+    produced: ["stainless", "pvc"],
+    collect: { stainless: 12, pvc: 8 },
+  },
   waves: [
     { minDay: 4, minToday: 0, count: 5, hp: 18 },
     { minToday: 8, count: 2, hp: 12 },
@@ -377,108 +735,119 @@ function matName(id) {
   return materials[id]?.name || id;
 }
 
-function outsName(outs) {
-  return outs.map((o) => matName(o.material)).join("和");
-}
-
 export function costText(cost) {
   const entries = Object.entries(cost || {}).filter(([, n]) => n > 0);
   if (!entries.length) return "不用花库存";
   return entries.map(([m, n]) => `${matName(m)} ${n}`).join("，");
 }
 
+const briefs = {
+  core: "敌人走到这里会减少生命。",
+  wood: "每次产出这种材料。",
+  stone: "每次产出这种材料。",
+  clay: "每次产出这种材料。",
+  sand: "每次产出这种材料。",
+  gravel: "每次产出这种材料。",
+  copper: "每次产出这种材料。",
+  tin: "每次产出这种材料。",
+  coal: "每次产出这种材料。",
+  iron: "每次产出铁。",
+  oilfield: "抽油机放在旁边时采出石油。",
+  hedge: "每次产出粮食。放在路上时，经过的敌人会受伤。一座农田只给同一座旁边的建筑加一次。",
+  hut: "周围的产出，结算时收进库存。",
+  span: "接在收集范围上，把收集范围再往外扩一圈。",
+  stake: "放下后，周围可以多建一些。",
+  post: "放下后，周围可以多建更多格子。",
+  steelpost: "放下后，周围可以多建更多格子。",
+  alupost: "放下后，周围可以多建更多格子。",
+  sspost: "放下后，周围可以多建更多格子。",
+  shed: "让旁边另一种建筑多做一点。一座工棚只给同一座旁边的建筑加一次。",
+  relay: "让周围的格子可以互相拿材料。",
+  kiln: "从前面拿粘土，做成砖。",
+  furnace: "从前面拿铜、从旁边拿锡，做成青铜。有了铁以后，也可以把铁做成钢。",
+  coke: "从前面拿木头，做成煤炭。",
+  blast: "从前面拿铁，做成钢。铁够多、今天倍率够高时，一次做出更多。",
+  join: "从前面拿煤炭，做成钢。旁边有升级过的炉时，会多做一些。",
+  barn: "把前面的粮食搬过来。存的粮食越多，旁边的工坊每次做得越多。",
+  engine: "让旁边的工坊每次多做一些。",
+  pump: "放在油田旁边，采出石油。",
+  steelframe: "让旁边的工坊，以及旁边升级过的旧建筑，每次多做一些。",
+  alufurnace: "从前面拿粘土，做成铝。",
+  refinery: "从前面拿石油，做成聚乙烯。",
+  pairrack: "旁边同时有炼铝炉和炼油厂时，这两座每次多做一些。",
+  ssfurnace: "从前面拿钢，做成不锈钢。",
+  pvcplant: "从前面拿石油，做成聚氯乙烯。",
+  plasticbench: "旁边同时有聚乙烯和聚氯乙烯时，这两座每次多做一些。",
+  tower: "从前面拿金属，用来射击。",
+};
+
+const details = {
+  core: "每次最多减少 20 点生命。",
+  wood: "每次产出 2 个木头。这回合放下或挪过之后，结算前还能改。",
+  stone: "每次产出 2 个石头。这回合放下或挪过之后，结算前还能改。",
+  clay: "每次产出 2 个粘土。这回合放下或挪过之后，结算前还能改。",
+  sand: "每次产出 2 个沙子。这回合放下或挪过之后，结算前还能改。",
+  gravel: "每次产出 2 个沙砾。这回合放下或挪过之后，结算前还能改。",
+  copper: "每次产出 2 个铜。这回合放下或挪过之后，结算前还能改。",
+  tin: "每次产出 2 个锡。这回合放下或挪过之后，结算前还能改。",
+  coal: "每次产出 2 个煤炭。这回合放下或挪过之后，结算前还能改。",
+  iron: "每次产出 2 个铁。这回合放下或挪过之后，结算前还能改。",
+  oilfield: "这回合放下或挪过之后，结算前还能改。",
+  hedge: "每次产出 3 个粮食。敌人经过时减少 5 点生命。旁边另一种建筑每次多做 1 个。",
+  hut: "周围 3 格内的产出，结算时收进库存。",
+  span: "接上以后，再往外收 2 格。",
+  relay: "周围 2 格内可以互相拿材料。",
+  stake: "周围 1 格内可以建造。这个时代最多放 3 座。",
+  post: "周围 2 格内可以建造。这个时代最多放 2 座。",
+  steelpost: "周围 2 格内可以建造。这个时代最多放 2 座。",
+  alupost: "周围 2 格内可以建造。这个时代最多放 2 座。",
+  sspost: "周围 2 格内可以建造。这个时代最多放 2 座。",
+  shed: "旁边另一种建筑每次多做 1 个。",
+  kiln: "每次拿 1 个粘土。旁边要有粮食。",
+  furnace: "每次拿 1 个铜和 1 个锡。旁边要有粮食。",
+  coke: "每次拿 1 个木头，做出 2 个煤炭。旁边要有粮食。",
+  blast: "每次拿 1 个铁。今天至少 2 倍、前面至少有 4 个铁时，再多拿 1 个铁，多做 1 个钢。",
+  join: "每次拿 1 个煤炭。旁边有升级过的砖炉或高炉时，每次多做 2 个钢。",
+  barn: "自己每有 4 个粮食，旁边的工坊每次多做 1 个，最多多 2 个。",
+  engine: "旁边的工坊每次多做 1 个。",
+  pump: "每次采出 2 个石油。",
+  steelframe: "旁边的工坊每次多做 1 个。旁边升级过的旧建筑再多做 1 个。",
+  alufurnace: "每次拿 2 个粘土，做出 1 个铝。旁边要有粮食。",
+  refinery: "每次拿 2 个石油，做出 1 个聚乙烯。旁边要有粮食。",
+  pairrack: "炼铝炉和炼油厂每次各多做 1 个。",
+  ssfurnace: "每次拿 2 个钢，做出 1 个不锈钢。旁边要有粮食。",
+  pvcplant: "每次拿 2 个石油，做出 1 个聚氯乙烯。旁边要有粮食。",
+  plasticbench: "产出聚乙烯的建筑和产出聚氯乙烯的建筑每次各多做 1 个。",
+  tower: "能射到 2 格远，每次减少 13 点生命。",
+};
+
 export function buildingBrief(id) {
-  const def = buildings[id];
-  if (!def) return "";
-  if (def.fixed) return "敌人走到这里会减少生命。生命到 0 就输了。";
-  if (def.node) return `每次开工自己产出${outsName(def.node.outs)}。`;
-  if (def.collect) return `周围 ${def.collect.radius} 格内的产出，结算时才收进库存。范围外的留在原地。`;
-  if (def.collectRelay) return "必须接在已经能收集的范围上，才能把收集范围再往外扩一圈。";
-  if (def.relay) return "让周围的格子可以互相拿材料。";
-  if (def.anchor) return "放下后，周围可以多建一些。结算后不能再挪。";
-  if (def.military) return `从前面的格子拿${matName(def.military.ammo)}，用来射击。今天倍率越高，射击次数越多。开战时会用掉这一格里大部分的${matName(def.military.ammo)}。`;
-  if (def.recipe) {
-    const recipe = def.recipe;
-    const mats = recipe.primary.materials.map(matName).join("或");
-    const from = recipe.primary.reach > 1 ? `前面 ${recipe.primary.reach} 格内` : "前面的格子";
-    const labor = def.labor ? `，从旁边拿${matName(def.labor.material)}` : "";
-    const made = matName(recipe.output.material);
-    if (recipe.counts === false) {
-      return `把${from}的${mats}搬到自己这里。自己存的${mats}越多，旁边的工坊做得越快。这次搬运不算今天的产量。`;
-    }
-    if (recipe.pace === "surge") {
-      return `从${from}拿${mats}${labor}，做成${made}。刚开始产量不高。${mats}够多、今天倍率够高时，才会一次做出更多。`;
-    }
-    if (recipe.besideUpgraded) {
-      return `从${from}拿${mats}${labor}，做成${made}。旁边有升级过的旧炉时，会多做一些。`;
-    }
-    if (recipe.scale === "stock") {
-      const cap = recipe.multCap != null ? `，最多 ${recipe.multCap} 倍` : "";
-      return `从${from}拿${mats}${labor}，做成${made}。今天倍率越高，做出的${made}越多${cap}。`;
-    }
-    return `从${from}拿${mats}${labor}，做成${made}。`;
-  }
-  if (def.produce && def.pathEffect) return `自己产出${outsName(def.produce.outs)}。放在路上时，经过的敌人会受伤。`;
-  if (def.produce) return `自己产出${outsName(def.produce.outs)}。`;
-  if (def.buff) return "让旁边另一种建筑多做一点。";
-  return "";
+  return briefs[id] || "";
 }
 
 export function buildingDetail(id) {
-  const def = buildings[id];
-  if (!def) return "";
-  const bits = [];
-  if (def.fixed) bits.push(`每次最多减少 ${run.enemyAttack} 点生命`);
-  if (def.node) {
-    const amount = def.node.outs.map((o) => `${o.amount} 个${matName(o.material)}`).join("，");
-    bits.push(`每次产出 ${amount}`);
-    bits.push("这回合放下或挪过之后，结算前还能改");
-    bits.push("结算后要等到更高的时代才能再挪");
-  }
-  if (def.produce) {
-    const amount = def.produce.outs.map((o) => `${o.amount} 个${matName(o.material)}`).join("，");
-    bits.push(`每次产出 ${amount}`);
-  }
-  if (def.pathEffect) bits.push(`敌人经过时减少 ${def.pathEffect.damage} 点生命`);
-  if (def.collect) bits.push("小屋周围也能建造，远近跟当前时代一样");
-  if (def.collectRelay) bits.push(`接上以后，再往外收 ${def.collectRelay.radius} 格。它不会扩大建造范围`);
-  if (def.relay) bits.push(`周围 ${def.relay.radius} 格内可以互相拿材料。它不会扩大建造范围`);
-  if (def.anchor) {
-    bits.push(`周围 ${def.anchor.expand} 格内可以建造`);
-    bits.push(`这个时代最多放 ${def.anchor.quota} 座`);
-    bits.push("结算前可以挪开或收回。结算后名额不退回");
-  }
-  if (def.buff) bits.push(`旁边另一种建筑每次多做 ${def.buff.amount} 个。同一种再放一座，加的会少一些，但不会让原来的变少`);
-  if (def.recipe) {
-    const recipe = def.recipe;
-    bits.push(`每次拿 ${recipe.primary.consume} 个${recipe.primary.materials.map(matName).join("或")}`);
-    if (def.labor) bits.push(`旁边没有${matName(def.labor.material)}时，这一次不做`);
-    if (recipe.batch) {
-      bits.push(`今天至少 ${recipe.batch.minMult} 倍、前面至少有 ${recipe.batch.inputAtLeast} 个时，会再多拿 ${recipe.batch.extraConsume} 个`);
-    }
-    if (recipe.catalyst) bits.push("新时代以后，旁边有薪或炭会再多做一些");
-    if (def.aura) {
-      bits.push(`自己每有 ${def.aura.per} 个${matName(def.aura.material)}，旁边的工坊每次多做 ${def.aura.add} 个`);
-    }
-    if (recipe.besideUpgraded) bits.push(`旁边有升级过的旧炉时，每次再多做 ${recipe.besideUpgraded.add} 个`);
-  }
-  if (def.military) {
-    const mil = def.military;
-    bits.push(`能射到 ${mil.range} 格远，每次减少 ${mil.damage} 点生命`);
-    bits.push("前面没有锭时，会标出没接上");
-  }
-  if (def.upgrade) bits.push("新时代以后，可以花新材料在原地升级");
-  return bits.length ? `${bits.join("。")}。` : "";
+  return details[id] || "";
 }
 
 export function buildingText(id) {
   return `${buildingBrief(id)}${buildingDetail(id)}`;
 }
 
-export function offerReason(requires) {
+export function offerReason(requires, requiresAny) {
   const names = (requires || []).map(matName);
-  if (!names.length) return "不用先做出某种材料。";
+  const any = (requiresAny || []).map(matName);
+  if (!names.length && !any.length) return "不用先做出某种材料。";
+  if (names.length && any.length) return `这局里已经做出过${names.join("和")}，也做出过${any.join("或")}，所以会出现。`;
+  if (any.length) return `这局里已经做出过${any.join("或")}，所以会出现。`;
   return `这局里已经做出过${names.join("和")}，所以会出现。`;
+}
+
+export function placeFailText(type, reason, cost) {
+  const name = buildings[type]?.name || "";
+  if (reason === "cost") return `材料不够：${name}要${costText(cost)}。`;
+  if (reason === "range") return strings.guides.range;
+  if (reason === "quota") return strings.guides.quota;
+  return strings.guides.invalid;
 }
 
 export const strings = {
@@ -493,27 +862,38 @@ export const strings = {
   slow: "正常速度",
   skip: "跳过动画",
   stock: "库存",
+  enterAluminum: "进入铝时代",
+  marks: {
+    stock: "这格有",
+    left: "结算时不收",
+    locked: "已锁定",
+    movable: "可以挪",
+    adjustable: "这回合还能改",
+    dry: "没接上",
+  },
   notes: {
-    towerDry: "哨塔前面没有锭，这一场不能射击。",
-    starved: "有的工坊旁边没有粟，这一次没有开工。",
-    noIngot: "没有做出锭。工坊前面要朝着有原料的格子。",
-    eraUp: "进入新时代。今天的倍率改成每收集 4 个锭加 1 倍，最多 4 倍。从现在起，旁边的材料可以给工坊加成，材料够多时可以成批生产。",
+    towerDry: "哨塔前面没有金属，这一场不能射击。",
+    starved: "有的工坊旁边没有粮食，这一次没有开工。",
+    food: "旁边没有粮食。",
   },
   endings: {
-    win: "今天收进库存的锭达到 20，坊核还在。",
-    coreLow: "坊核被攻破了。今天的倍率不够高，哨塔射击次数太少。",
-    core: "坊核被攻破了。路上的敌人没有被挡住。",
+    win: "同一天收进库存的不锈钢达到 12、聚氯乙烯达到 8，基地还在。",
+    coreLow: "基地被攻破了。今天的倍率低，哨塔射击次数少。",
+    core: "基地被攻破了。路上的敌人打到了基地。",
   },
   guides: {
-    day1: "先把收集小屋和谷篱放在亮着的格子里。结算前都能挪开或收回。",
+    day1: "先把收集小屋和农田放在亮着的格子里。结算前都能挪开或收回。",
     place: "点亮着的空地来建造。这回合放下、挪过或升级过的，结算前都能再改。",
-    wave: "结算后，敌人会沿路走向坊核。",
-    locked: "结算后锁住了，现在不能挪。",
+    wave: "结算后，敌人会沿路走向基地。",
+    locked: "已锁定。",
+    lockedMetals: "铁、锡和铜还不能移动。",
     work: "产出先留在原地。收集范围里的，结算时收进库存。",
-    combat: "敌人正沿路走向坊核。",
-    choice: "第一次做出了锭。选一张图纸，之后用库存建造。",
+    combat: "敌人正沿路走向基地。",
+    choice: "第一次做出了青铜。选一张图纸，之后用库存建造。",
     offer: "选一张图纸。解锁后用库存建造，可以建好几座。",
-    invalid: "这里不能建。要放在亮着的范围里，而且格子要合适。",
-    outside: "有的产出不在收集范围里，结算时收不进库存。",
+    invalid: "这里不能建。",
+    range: "这里不在建造范围里。",
+    quota: "这个时代的扩建点已经放满了。",
+    outside: "有的产出在收集范围外，结算时留在原地。",
   },
 };

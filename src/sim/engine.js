@@ -158,12 +158,27 @@ function blanksOf(map, buildingsOnIt) {
   return tiles;
 }
 
-function keyMaterial() {
-  return run.keyMaterial;
-}
-
 function eraOf(state) {
   return eras[state.era] || eras[0];
+}
+
+function keyMaterial(state) {
+  return eraOf(state).keyMaterial;
+}
+
+export function towerAmmo(state) {
+  return eraOf(state).towerAmmo;
+}
+
+function eraReady(state, era) {
+  if (!era) return false;
+  if (era.triggerAll) return era.triggerAll.every((mat) => (state.producedTotal[mat] || 0) > 0);
+  if (era.trigger) return (state.producedTotal[era.trigger.material] || 0) >= era.trigger.amount;
+  return false;
+}
+
+function hasType(state, type) {
+  return state.buildings.some((b) => b.type === type);
 }
 
 export function buildRadius(state) {
@@ -229,6 +244,9 @@ export function createRun(seed = 1, opts = {}) {
     producedToday: {},
     producedTotal: {},
     collectedToday: {},
+    collectedTotal: {},
+    clayDay: null,
+    eraChoiceFrom: null,
     starvedToday: 0,
     tick: 0,
     morningMult: 1,
@@ -296,7 +314,7 @@ export function canMove(state, building) {
   if (!def || def.fixed) return false;
   if (!building.committed || building.adjusted) return true;
   if (def.anchor) return false;
-  if (def.node) return def.node.eraTier < state.era;
+  if (def.node) return state.era >= (def.node.moveFromEra ?? 99);
   return true;
 }
 
@@ -322,6 +340,11 @@ export function buildCost(state, type) {
   const cost = { ...(def.cost || {}) };
   for (const [mat, step] of Object.entries(def.costStep || {})) {
     cost[mat] = (cost[mat] || 0) + step * paid;
+  }
+  if (def.extraFrom && built >= def.extraFrom.after) {
+    for (const [mat, n] of Object.entries(def.extraFrom.cost || {})) {
+      cost[mat] = (cost[mat] || 0) + n;
+    }
   }
   return cost;
 }
@@ -382,9 +405,25 @@ export function selectedType(state) {
   return state.buildings.find((b) => b.uid === state.sel.uid)?.type || null;
 }
 
+function recipeMaterials(state, def) {
+  const recipe = def?.recipe;
+  if (!recipe) return [];
+  const mats = [...(recipe.primary.materials || [])];
+  if (recipe.alt && state.era >= recipe.alt.fromEra) mats.push(...(recipe.alt.primary.materials || []));
+  return mats;
+}
+
+function aimMaterials(state, type) {
+  const def = buildings[type];
+  if (!def) return [];
+  if (def.military) return [towerAmmo(state)].filter(Boolean);
+  if (def.recipe) return recipeMaterials(state, def);
+  return def.aim?.materials || [];
+}
+
 export function facingFor(state, type, x, y) {
-  const aim = buildings[type].aim;
-  if (!buildings[type].facing || !aim) return 0;
+  const aimMats = aimMaterials(state, type);
+  if (!buildings[type].facing || !aimMats.length) return 0;
   let bestF = 0;
   let bestS = -1;
   for (let f = 0; f < 4; f++) {
@@ -394,15 +433,16 @@ export function facingFor(state, type, x, y) {
     const other = buildingAt(state, tx, ty);
     if (!other) continue;
     let s = 0;
-    for (const m of aim.materials || []) {
+    for (const m of aimMats) {
       if ((other.buffer[m] || 0) > 0) s += 10 + (other.buffer[m] || 0);
     }
     const outs = buildings[other.type].node?.outs || buildings[other.type].produce?.outs || [];
     for (const o of outs) {
-      if (aim.materials?.includes(o.material)) s += 8;
+      if (aimMats.includes(o.material)) s += 8;
     }
     const recipe = buildings[other.type].recipe;
-    if (recipe?.output && aim.materials?.includes(recipe.output.material)) s += 7;
+    if (recipe?.output && aimMats.includes(recipe.output.material)) s += 7;
+    if (recipe?.alt?.output && aimMats.includes(recipe.alt.output.material)) s += 7;
     if (s > bestS) {
       bestS = s;
       bestF = f;
@@ -452,11 +492,12 @@ export function tryPlace(state, x, y) {
     if (!def || !state.blueprints.includes(type)) return { ok: false, reason: "noselection" };
     if ((def.era || 0) > state.era) return { ok: false, reason: "era" };
     const quota = anchorQuota(state, type);
-    if (quota && quota.left <= 0) return { ok: false, reason: "quota" };
-    if (!canPlace(state, type, x, y)) return { ok: false, reason: "invalid" };
+    if (quota && quota.left <= 0) return { ok: false, reason: "quota", type };
+    if (!inBuildZone(state, x, y)) return { ok: false, reason: "range", type };
+    if (!canPlace(state, type, x, y)) return { ok: false, reason: "invalid", type };
     const cost = buildCost(state, type);
-    if (!canAfford(state, cost)) return { ok: false, reason: "cost" };
-    if (!spendStock(state, cost)) return { ok: false, reason: "cost" };
+    if (!canAfford(state, cost)) return { ok: false, reason: "cost", type, cost };
+    if (!spendStock(state, cost)) return { ok: false, reason: "cost", type, cost };
     const facing = def.facing ? facingFor(state, type, x, y) : 0;
     const b = addBuilding(state, type, x, y, facing, { committed: false, fromBuild: true, paid: cost });
     state.sel = def.facing ? { kind: "board", uid: b.uid } : { kind: "blueprint", type };
@@ -466,7 +507,8 @@ export function tryPlace(state, x, y) {
   if (!b) return { ok: false, reason: "noselection" };
   if (!canMove(state, b)) return { ok: false, reason: "locked" };
   if (b.x === x && b.y === y) return { ok: true, uid: b.uid };
-  if (!canPlace(state, b.type, x, y, b.uid)) return { ok: false, reason: "invalid" };
+  if (!inBuildZone(state, x, y)) return { ok: false, reason: "range", type: b.type };
+  if (!canPlace(state, b.type, x, y, b.uid)) return { ok: false, reason: "invalid", type: b.type };
   b.x = x;
   b.y = y;
   b.adjusted = true;
@@ -491,12 +533,19 @@ export function upgradeCost(state, type) {
   return { [mat]: amount };
 }
 
+function upgradeAllowed(state, def) {
+  if (!def?.upgrade) return false;
+  const era = eraOf(state);
+  if (!era.upgradeMaterial) return false;
+  if (era.upgradeTypes) return era.upgradeTypes.includes(def.id);
+  return (def.era || 0) < state.era;
+}
+
 export function canUpgrade(state, building) {
   if (!building || state.phase !== "place") return false;
   const def = buildings[building.type];
   const mat = eraOf(state).upgradeMaterial;
-  if (!def?.upgrade || !mat) return false;
-  if ((def.era || 0) >= state.era) return false;
+  if (!upgradeAllowed(state, def) || !mat) return false;
   if (!(state.producedTotal[mat] > 0)) return false;
   return canAfford(state, upgradeCost(state, building.type));
 }
@@ -579,7 +628,7 @@ export function resolveUntilDecision(state) {
 
 function workOrder(b) {
   const def = buildings[b.type];
-  if (def.node || def.produce) return 0;
+  if (def.node || def.produce || def.pump) return 0;
   if (def.recipe) return def.recipe.order ?? 2;
   return 9;
 }
@@ -604,23 +653,57 @@ export function adjacencyLinks(state, building) {
     const buff = buildings[other.type].buff;
     if (!buff) continue;
     if (buff.other && other.type === building.type) continue;
+    if (buff.workshops && !buildings[building.type].recipe) continue;
     links.push({ from: other.uid, to: building.uid, type: other.type });
+  }
+  for (const other of state.buildings) {
+    const spec = buildings[other.type].pairBuff;
+    if (!spec || other.uid === building.uid || dist(other, building) !== 1) continue;
+    if (pairTouches(state, other, building, spec)) links.push({ from: other.uid, to: building.uid, type: other.type });
   }
   return links;
 }
 
+function pairTouches(state, rack, building, spec) {
+  if (spec.types) {
+    if (!spec.types.includes(building.type)) return false;
+    return spec.types.every((type) => state.buildings.some((b) => b.type === type && dist(b, rack) === 1));
+  }
+  if (spec.outputs) {
+    if (!spec.outputs.some((mat) => produces(building, mat))) return false;
+    return spec.outputs.every((mat) => state.buildings.some((b) => dist(b, rack) === 1 && produces(b, mat)));
+  }
+  return false;
+}
+
+function pairBonus(state, building) {
+  let add = 0;
+  for (const rack of state.buildings) {
+    const spec = buildings[rack.type].pairBuff;
+    if (!spec || rack.uid === building.uid || dist(rack, building) !== 1) continue;
+    if (pairTouches(state, rack, building, spec)) add += spec.add || 0;
+  }
+  return add;
+}
+
 export function adjacencyBonus(state, building) {
+  const def = buildings[building.type];
   const groups = new Map();
   for (const other of state.buildings) {
     if (other.uid === building.uid || dist(other, building) !== 1) continue;
     const buff = buildings[other.type].buff;
     if (!buff) continue;
     if (buff.other && other.type === building.type) continue;
+    if (buff.workshops && !def.recipe) continue;
+    let amount = buff.amount || 0;
+    if (buff.upgradedExtra && (building.level || 0) > 0 && (def.era || 0) < (buildings[other.type].era || 0)) {
+      amount += buff.upgradedExtra;
+    }
     const list = groups.get(other.type) || [];
-    list.push(buff.amount || 0);
+    list.push(amount);
     groups.set(other.type, list);
   }
-  let add = 0;
+  let add = pairBonus(state, building);
   for (const amounts of groups.values()) {
     amounts.sort((a, b) => b - a);
     amounts.forEach((amount, index) => {
@@ -637,12 +720,24 @@ export function runOneTick(state) {
     const def = buildings[b.type];
     const outs = directOuts(def);
     if (outs) {
+      if (!outs.length) continue;
       const bonus = adjacencyBonus(state, b);
       for (const o of outs) {
         const amount = o.amount + levelAdd(def, b) + bonus;
         gain(state, b, o.material, amount);
         events.push({ type: "produce", x: b.x, y: b.y, uid: b.uid, material: o.material, amount });
       }
+      continue;
+    }
+    if (def.pump) {
+      const near = state.buildings.some((other) => other.type === def.pump.near && dist(other, b) === 1);
+      if (!near) {
+        events.push({ type: "idle", x: b.x, y: b.y, uid: b.uid, reason: "input" });
+        continue;
+      }
+      const amount = def.pump.amount + levelAdd(def, b) + adjacencyBonus(state, b);
+      gain(state, b, def.pump.material, amount);
+      events.push({ type: "produce", x: b.x, y: b.y, uid: b.uid, material: def.pump.material, amount });
       continue;
     }
     if (def.recipe) events.push(...runRecipe(state, b, def));
@@ -671,13 +766,33 @@ function besideUpgraded(state, building, spec) {
 
 function runRecipe(state, b, def) {
   const recipe = def.recipe;
-  const primary = findSource(state, b, {
-    port: recipe.primary.port,
-    materials: recipe.primary.materials,
-    amount: recipe.primary.consume,
-    reach: recipe.primary.reach,
+  let primarySpec = recipe.primary;
+  let output = recipe.output;
+  let sideSpec = recipe.side;
+  let primary = findSource(state, b, {
+    port: primarySpec.port,
+    materials: primarySpec.materials,
+    amount: primarySpec.consume,
+    reach: primarySpec.reach,
   });
+  if (!primary && recipe.alt && state.era >= recipe.alt.fromEra) {
+    primarySpec = recipe.alt.primary;
+    output = recipe.alt.output;
+    sideSpec = null;
+    primary = findSource(state, b, {
+      port: primarySpec.port,
+      materials: primarySpec.materials,
+      amount: primarySpec.consume,
+      reach: primarySpec.reach,
+    });
+  }
   if (!primary) return [{ type: "idle", x: b.x, y: b.y, uid: b.uid, reason: "input" }];
+
+  let sideSrc = null;
+  if (sideSpec) {
+    sideSrc = findSource(state, b, { port: sideSpec.port, materials: sideSpec.materials, amount: sideSpec.consume });
+    if (!sideSrc) return [{ type: "idle", x: b.x, y: b.y, uid: b.uid, reason: "input" }];
+  }
 
   let laborSrc = null;
   if (def.labor) {
@@ -689,13 +804,13 @@ function runRecipe(state, b, def) {
   }
 
   const M = recipe.scale === "stock" ? Math.min(state.morningMult, recipe.multCap ?? Infinity) : 1;
-  let consume = recipe.primary.consume;
+  let consume = primarySpec.consume;
   let batching = false;
   const batch = recipe.batch;
   if (
     batch &&
     hasCap(state, batch.requires) &&
-    M >= batch.minMult &&
+    state.morningMult >= batch.minMult &&
     primary.have >= batch.inputAtLeast &&
     primary.have >= consume + batch.extraConsume
   ) {
@@ -705,6 +820,7 @@ function runRecipe(state, b, def) {
   if (primary.have < consume) return [{ type: "idle", x: b.x, y: b.y, uid: b.uid, reason: "input" }];
 
   pullFrom(primary, consume);
+  if (sideSrc) pullFrom(sideSrc, sideSpec.consume);
   if (laborSrc) pullFrom(laborSrc, def.labor.amount);
 
   let catalystBonus = 0;
@@ -726,9 +842,9 @@ function runRecipe(state, b, def) {
   const scaled = recipe.pace === "surge" && !batching ? 1 : M;
   const batchBonus = batching ? batch.bonus * M : 0;
   const extra = adjacencyBonus(state, b) + levelAdd(def, b) + besideUpgraded(state, b, recipe.besideUpgraded);
-  const amount = Math.floor(recipe.output.base * scaled + inputBonus + catalystBonus + aura + batchBonus + extra);
-  if (amount > 0) gain(state, b, recipe.output.material, amount, recipe.counts !== false);
-  return [{ type: "produce", x: b.x, y: b.y, uid: b.uid, material: recipe.output.material, amount, batch: batching, mult: M }];
+  const amount = Math.floor(output.base * scaled + inputBonus + catalystBonus + aura + batchBonus + extra);
+  if (amount > 0) gain(state, b, output.material, amount, recipe.counts !== false);
+  return [{ type: "produce", x: b.x, y: b.y, uid: b.uid, material: output.material, amount, batch: batching, mult: M }];
 }
 
 function auraBonus(state, building) {
@@ -810,9 +926,9 @@ export function supplyLink(state, building) {
   if (!building) return null;
   const def = buildings[building.type];
   const spec = def.military
-    ? { port: def.military.port, materials: [def.military.ammo], amount: 1 }
+    ? { port: def.military.port, materials: [towerAmmo(state)], amount: 1 }
     : def.recipe
-      ? { port: def.recipe.primary.port, materials: def.recipe.primary.materials, amount: 1, reach: def.recipe.primary.reach }
+      ? { port: def.recipe.primary.port, materials: recipeMaterials(state, def), amount: 1, reach: def.recipe.primary.reach }
       : null;
   if (!spec) return null;
   const dir = DIRS[building.facing] || [0, 0];
@@ -835,6 +951,8 @@ function produces(building, material) {
   const def = buildings[building.type];
   const outs = def.node?.outs || def.produce?.outs || [];
   if (outs.some((o) => o.material === material)) return true;
+  if (def.pump?.material === material) return true;
+  if (def.recipe?.alt?.output?.material === material) return true;
   return def.recipe?.output?.material === material;
 }
 
@@ -878,7 +996,8 @@ export function isCovered(state, x, y) {
 export function isOutsideProducer(state, building) {
   if (!building) return false;
   const def = buildings[building.type];
-  if (!def?.node && !def?.produce && !def?.recipe) return false;
+  if (def?.node && !(def.node.outs || []).length) return false;
+  if (!def?.node && !def?.produce && !def?.recipe && !def?.pump) return false;
   return !isCovered(state, building.x, building.y);
 }
 
@@ -898,6 +1017,7 @@ function sweep(state) {
       if (!amount) continue;
       zone.b.buffer[material] = (zone.b.buffer[material] || 0) + amount;
       state.collectedToday[material] = (state.collectedToday[material] || 0) + amount;
+      state.collectedTotal[material] = (state.collectedTotal[material] || 0) + amount;
     }
     b.buffer = {};
   }
@@ -923,6 +1043,8 @@ export function stockSummary(state) {
 }
 
 export function multFromStock(state, stock) {
+  const mat = keyMaterial(state);
+  if (!(state.producedTotal[mat] > 0)) return 1;
   const economy = eraOf(state).economy;
   const steps = Math.floor((stock || 0) / economy.stockStep);
   return Math.max(1, Math.min(economy.multCap, (economy.multAdd || 0) + 1 + steps));
@@ -949,7 +1071,7 @@ function finishWork(state) {
 
 export function wavePlan(state) {
   if (state.day <= run.openingSafeDays) return { count: 0, hp: 0, dev: 0 };
-  const today = state.producedToday[keyMaterial()] || 0;
+  const today = state.producedToday[keyMaterial(state)] || 0;
   const band =
     run.waves.find((row) => (row.minDay == null || state.day >= row.minDay) && today >= (row.minToday ?? 0)) ||
     run.waves[run.waves.length - 1];
@@ -970,7 +1092,7 @@ function armTowers(state) {
     b.disarmed = false;
     b.shotsLeft = 0;
     if (!mil) continue;
-    const src = findSource(state, b, { port: mil.port, materials: [mil.ammo], amount: 1 });
+    const src = findSource(state, b, { port: mil.port, materials: [towerAmmo(state)], amount: 1 });
     if (!src) {
       b.disarmed = true;
       continue;
@@ -1061,20 +1183,59 @@ function closestEnemy(state, tower, range) {
   return best;
 }
 
+function won(state) {
+  const win = run.win;
+  if (!win) return false;
+  if (!(win.produced || []).every((mat) => (state.producedTotal[mat] || 0) > 0)) return false;
+  return Object.entries(win.collect || {}).every(([mat, n]) => (state.collectedToday[mat] || 0) >= n);
+}
+
+function spawnEndOfDay(state) {
+  const spec = run.progressNodes;
+  if (!spec) return;
+  if ((state.producedTotal[spec.metalsAfter] || 0) > 0) spawnListed(state, spec.metals);
+}
+
+function spawnProgressMorning(state) {
+  const spec = run.progressNodes;
+  if (!spec) return;
+  const collected = (spec.clayAfterCollect || []).some((mat) => (state.collectedTotal[mat] || 0) > 0);
+  if (collected && spec.clay && !hasType(state, spec.clay[0])) {
+    spawnListed(state, spec.clay);
+    state.clayDay = state.day;
+  }
+  if (state.clayDay != null && state.day > state.clayDay && spec.afterClay && !hasType(state, spec.afterClay[0])) {
+    spawnListed(state, spec.afterClay);
+  }
+}
+
+function openEraChoice(state, from) {
+  state.choiceOptions = rollChoices(state, eras[state.era]);
+  state.eraChoiceFrom = from;
+  if (state.choiceOptions.length) {
+    state.phase = "choice";
+    return true;
+  }
+  state.eraChoiceFrom = null;
+  return false;
+}
+
 function finishCombat(state) {
   if (state.phase !== "combat" && state.phase !== "work") return;
   state.note = computeNote(state);
   if (state.coreHp <= 0) {
     state.coreHp = 0;
-    return end(state, "lose", state.morningMult < run.readyMult ? "coreLow" : "core");
+    const towerBuilt = state.buildings.some((b) => buildings[b.type].military);
+    const reason = towerBuilt && state.morningMult < run.readyMult ? "coreLow" : "core";
+    return end(state, "lose", reason);
   }
-  if ((state.collectedToday[keyMaterial()] || 0) >= run.winAmount) return end(state, "win", "win");
+  if (won(state)) return end(state, "win", "win");
+  spawnEndOfDay(state);
   const nxt = eras[state.era + 1];
-  if (nxt?.trigger && (state.producedTotal[nxt.trigger.material] || 0) >= nxt.trigger.amount) {
+  if (nxt && !nxt.manual && eraReady(state, nxt)) {
     state.pendingEraIndex = state.era + 1;
-    state.choiceOptions = rollChoices(state, nxt);
-    state.phase = "choice";
-    return;
+    advanceEra(state);
+    if (openEraChoice(state, "day")) return;
   }
   openOffers(state);
 }
@@ -1088,9 +1249,6 @@ function end(state, kind, reason) {
 function computeNote(state) {
   if (state.buildings.some((b) => buildings[b.type].military && b.disarmed)) return "towerDry";
   if (state.starvedToday > 0) return "starved";
-  const furnaces = state.buildings.some((b) => buildings[b.type].recipe?.output?.material === keyMaterial());
-  if (furnaces && !(state.producedToday[keyMaterial()] > 0)) return "noIngot";
-  if (state.justEra) return "eraUp";
   return null;
 }
 
@@ -1113,23 +1271,46 @@ function advanceEra(state) {
   state.justEra = true;
   unlockList(state, eras[state.era].unlock);
   spawnListed(state, run.eraSpawns[state.era]);
-  state.morningMult = multFromStock(state, totalStock(state, keyMaterial()));
+  state.morningMult = multFromStock(state, totalStock(state, keyMaterial(state)));
+}
+
+export function canEnterEra(state) {
+  const nxt = eras[state.era + 1];
+  return state.phase === "place" && !!nxt?.manual && eraReady(state, nxt);
+}
+
+export function enterEra(state) {
+  if (!canEnterEra(state)) return { ok: false };
+  state.pendingEraIndex = state.era + 1;
+  advanceEra(state);
+  if (openEraChoice(state, "button")) return { ok: true };
+  state.phase = "place";
+  return { ok: true };
 }
 
 export function choose(state, typeId) {
   if (state.phase !== "choice") return { ok: false };
   if (!state.choiceOptions.includes(typeId)) return { ok: false };
-  advanceEra(state);
   unlockList(state, [typeId]);
+  const from = state.eraChoiceFrom;
   state.choiceOptions = [];
   state.pendingEraIndex = null;
+  state.eraChoiceFrom = null;
+  if (from === "button") {
+    state.phase = "place";
+    state.sel = { kind: "blueprint", type: typeId };
+    return { ok: true };
+  }
   openOffers(state);
   return { ok: true };
 }
 
 function historicallyReady(state, def) {
   const need = def.offer?.requires || [];
-  return need.every((mat) => (state.producedTotal[mat] || 0) > 0);
+  if (!need.every((mat) => (state.producedTotal[mat] || 0) > 0)) return false;
+  const any = def.offer?.requiresAny || [];
+  if (any.length && !any.some((mat) => (state.producedTotal[mat] || 0) > 0)) return false;
+  return true;
 }
 
 function openOffers(state) {
@@ -1150,13 +1331,13 @@ export function chooseOffer(state, typeId) {
 }
 
 function beginNextMorning(state) {
-  if (state.justEra && state.note !== "towerDry" && state.note !== "starved" && state.note !== "noIngot") state.note = "eraUp";
   state.day += 1;
+  spawnProgressMorning(state);
   state.producedToday = {};
   state.starvedToday = 0;
   state.tick = 0;
   state.enemies = [];
-  state.morningStock = totalStock(state, keyMaterial());
+  state.morningStock = totalStock(state, keyMaterial(state));
   state.morningMult = multFromStock(state, state.morningStock);
   state.phase = "place";
   if (state.blueprints.length) state.sel = { kind: "blueprint", type: state.blueprints[0] };
@@ -1218,7 +1399,7 @@ function rollOffers(state) {
     .slice(0, run.offerCount)
     .map((x) => ({
       type: x.def.id,
-      reason: offerReason(x.def.offer?.requires),
+      reason: offerReason(x.def.offer?.requires, x.def.offer?.requiresAny),
       score: x.score,
     }));
 }
