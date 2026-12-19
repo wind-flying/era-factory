@@ -610,7 +610,10 @@ export function step(state) {
   if (state.phase === "work") {
     const events = runOneTick(state);
     state.tick += 1;
-    if (state.tick >= run.ticksPerDay) finishWork(state);
+    if (state.tick >= run.ticksPerDay) {
+      events.push(...runDayDrives(state));
+      finishWork(state);
+    }
     return events;
   }
   if (state.phase === "combat") return stepCombat(state);
@@ -764,6 +767,48 @@ function besideUpgraded(state, building, spec) {
   return 0;
 }
 
+function besideMaterialBonus(state, building, spec) {
+  if (!spec) return 0;
+  for (const other of state.buildings) {
+    if (other.uid === building.uid || dist(other, building) !== 1) continue;
+    if ((other.buffer[spec.material] || 0) > 0) return spec.add || 0;
+  }
+  return 0;
+}
+
+function workshopConnected(state, engine, workshop) {
+  if (workshop.uid === engine.uid) return false;
+  if (!buildings[workshop.type].recipe) return false;
+  return dist(engine, workshop) === 1 || sameZone(state, engine, workshop);
+}
+
+export function runDayDrives(state) {
+  const events = [];
+  for (const b of state.buildings) {
+    const drive = buildings[b.type].drive;
+    if (!drive) continue;
+    const src = findSource(state, b, {
+      port: drive.port || "front",
+      materials: [drive.material],
+      amount: drive.consume || 1,
+    });
+    if (!src) {
+      events.push({ type: "idle", x: b.x, y: b.y, uid: b.uid, reason: "input" });
+      continue;
+    }
+    pullFrom(src, drive.consume || 1);
+    const runs = drive.extraRuns || 1;
+    const workshops = state.buildings
+      .filter((other) => workshopConnected(state, b, other))
+      .sort((a, c) => workOrder(a) - workOrder(c) || a.uid - c.uid);
+    for (const workshop of workshops) {
+      const def = buildings[workshop.type];
+      for (let i = 0; i < runs; i++) events.push(...runRecipe(state, workshop, def));
+    }
+  }
+  return events;
+}
+
 function runRecipe(state, b, def) {
   const recipe = def.recipe;
   let primarySpec = recipe.primary;
@@ -841,7 +886,7 @@ function runRecipe(state, b, def) {
   const inputBonus = (recipe.inputBonus?.[primary.mat] || 0) * M;
   const scaled = recipe.pace === "surge" && !batching ? 1 : M;
   const batchBonus = batching ? batch.bonus * M : 0;
-  const extra = adjacencyBonus(state, b) + levelAdd(def, b) + besideUpgraded(state, b, recipe.besideUpgraded);
+  const extra = adjacencyBonus(state, b) + levelAdd(def, b) + besideUpgraded(state, b, recipe.besideUpgraded) + besideMaterialBonus(state, b, recipe.besideBonus);
   const amount = Math.floor(output.base * scaled + inputBonus + catalystBonus + aura + batchBonus + extra);
   if (amount > 0) gain(state, b, output.material, amount, recipe.counts !== false);
   return [{ type: "produce", x: b.x, y: b.y, uid: b.uid, material: output.material, amount, batch: batching, mult: M }];
@@ -929,7 +974,9 @@ export function supplyLink(state, building) {
     ? { port: def.military.port, materials: [towerAmmo(state)], amount: 1 }
     : def.recipe
       ? { port: def.recipe.primary.port, materials: recipeMaterials(state, def), amount: 1, reach: def.recipe.primary.reach }
-      : null;
+      : def.drive
+        ? { port: def.drive.port || "front", materials: [def.drive.material], amount: def.drive.consume || 1 }
+        : null;
   if (!spec) return null;
   const dir = DIRS[building.facing] || [0, 0];
   const tx = building.x + dir[0];

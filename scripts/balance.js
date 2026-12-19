@@ -2,11 +2,13 @@ import { buildings } from "../src/data/content.js";
 import {
   beginWork,
   buildingAt,
+  canEnterEra,
   canPlace,
   choose,
   chooseOffer,
   createRun,
   describe,
+  enterEra,
   resolveUntilDecision,
   rotateSelection,
   selectBlueprint,
@@ -111,6 +113,8 @@ export function play(act, log = false) {
     if (state.phase === "place") {
       if (log) console.log(`-- 第${state.day}日 倍率${state.morningMult} 库存${totalStock(state, "brick")} 血${state.coreHp}`);
       act(state);
+      if (canEnterEra(state)) enterEra(state);
+      if (state.phase !== "place") continue;
       if (log) console.log(describe(state));
       beginWork(state);
       resolveUntilDecision(state);

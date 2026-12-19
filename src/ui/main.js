@@ -336,7 +336,8 @@ function dockHtml() {
   const undo = canUndo(state, selected);
   const up = selected && canUpgrade(state, selected);
   const undoUp = selected && canUndoUpgrade(state, selected);
-  const enter = canEnterEra(state) ? `<button type="button" class="act" data-act="enter-era">${esc(strings.enterAluminum)}</button>` : "";
+  const nextEra = eras[state.era + 1];
+  const enter = canEnterEra(state) && nextEra ? `<button type="button" class="act" data-act="enter-era">${esc(`${strings.enterEra}${nextEra.name}`)}</button>` : "";
   return `<div class="placebar"><div class="hand">${state.blueprints.map(chip).join("")}</div><div class="actions">${undo ? `<button type="button" class="act quiet" data-act="undo">${esc(strings.undo)}</button>` : ""}${undoUp ? `<button type="button" class="act quiet" data-act="undo-up">${esc(strings.undoUpgrade)}</button>` : ""}${up ? `<button type="button" class="act quiet" data-act="upgrade">${esc(strings.upgrade)} ${esc(costText(upgradeCost(state, selected.type)))}</button>` : ""}${canRotate() ? `<button type="button" class="act quiet" data-act="rotate">${esc(strings.rotate)}</button>` : ""}${enter}<button type="button" class="act" data-act="start">${esc(strings.start)}</button></div></div>`;
 }
 
