@@ -169,20 +169,42 @@ export function buildRadius(state) {
   return eraOf(state).buildRadius || 1;
 }
 
-export function inBuildZone(state, x, y, ignoreUid = null, opts = {}) {
+function inBaseZone(state, x, y) {
   const radius = buildRadius(state);
   if (dist({ x, y }, state.map.core) <= radius) return true;
-  if (state.map.path.some((p) => dist(p, { x, y }) <= radius)) return true;
-  for (const b of state.buildings) {
+  return state.map.path.some((p) => dist(p, { x, y }) <= radius);
+}
+
+/** 只看给定的这几座扩建点，能不能够到这一格。读档理范围时按层验证用。 */
+function zoneWith(state, x, y, anchors, ignoreUid = null) {
+  if (inBaseZone(state, x, y)) return true;
+  for (const b of anchors) {
     if (ignoreUid != null && b.uid === ignoreUid) continue;
-    const def = buildings[b.type];
-    if (!def) continue;
-    // settledAnchorsOnly：只认本回合之前就放下的扩建点。扩建点自己找落点时用它，
-    // 不然两座本回合新放的扩建点能互相垫脚，一路把建造范围搬到棋盘边缘。
-    if (opts.settledAnchorsOnly && def.anchor && !b.committed) continue;
-    if (def.anchor && dist(b, { x, y }) <= def.anchor.expand) return true;
+    if (dist(b, { x, y }) <= buildings[b.type].anchor.expand) return true;
   }
   return false;
+}
+
+function anchorsOf(state) {
+  return state.buildings.filter((b) => buildings[b.type]?.anchor);
+}
+
+/**
+ * 建造范围：基地和来路周围，加上每座扩建点自己那一圈。
+ * 扩建点可以一层贴一层往外接，这一回合里新放的也算，所以能一回合连着铺几层。
+ */
+export function inBuildZone(state, x, y, ignoreUid = null) {
+  return zoneWith(state, x, y, anchorsOf(state), ignoreUid);
+}
+
+/** 扩建点的范围里是不是已经站着别的建筑。站了就等于在承担东西，这一回合就搬不动。 */
+export function anchorHoldsBuildings(state, stake) {
+  if (!stake) return false;
+  const expand = buildings[stake.type]?.anchor?.expand || 0;
+  if (!expand) return false;
+  return state.buildings.some(
+    (b) => b.uid !== stake.uid && dist(stake, b) <= expand,
+  );
 }
 
 function movingAnchor(state, ignoreUid) {
@@ -304,8 +326,8 @@ export function canMove(state, building) {
   if (!building || state.phase !== "place") return false;
   const def = buildings[building.type];
   if (!def || def.fixed) return false;
+  if (def.anchor) return !anchorHoldsBuildings(state, building);
   if (!building.committed || building.adjusted) return true;
-  if (def.anchor) return false;
   if (def.node) return state.era >= (def.node.moveFromEra ?? 99);
   return true;
 }
@@ -380,8 +402,7 @@ export function canPlace(state, type, x, y, ignoreUid = null) {
   if (isCoreTile(state, x, y)) return false;
   if (state.buildings.some((b) => b.x === x && b.y === y && b.uid !== ignoreUid)) return false;
   const stake = movingAnchor(state, ignoreUid);
-  const zoneOpts = def.anchor ? { settledAnchorsOnly: true } : {};
-  if (!inBuildZone(state, x, y, stake ? stake.uid : null, zoneOpts)) return false;
+  if (!inBuildZone(state, x, y, stake ? stake.uid : null)) return false;
   if (stake && (stake.x !== x || stake.y !== y) && !anchorMoveKeepsBuildings(state, stake, x, y)) return false;
   const path = onPath(state, x, y);
   if (def.place === "plain") return !path;
@@ -390,28 +411,32 @@ export function canPlace(state, type, x, y, ignoreUid = null) {
 }
 
 /**
- * 读档兜底。旧版本扩建点可以互相垫脚，存档里可能留着站在合法范围外的扩建点。
- * 读档时把这种扩建点收回手牌，位置不要，玩家重新摆。
+ * 读档兜底。旧版本扩建点可以互相垫脚一路搬出去，存档里可能留着站在合法范围外的扩建点。
+ * 从基地和来路出发一层层找够得着的扩建点，找不到的那几座收回手牌，位置不要。
  */
 export function sanitizeRun(state) {
   if (!state || !Array.isArray(state.buildings)) return 0;
-  const dropped = [];
-  const keep = [];
-  for (const b of state.buildings) {
-    const def = buildings[b.type];
-    if (def?.anchor && !inBuildZone(state, b.x, b.y, b.uid, { settledAnchorsOnly: true })) {
-      dropped.push(b.type);
-      continue;
+  const anchors = anchorsOf(state);
+  const trusted = [];
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const b of anchors) {
+      if (trusted.includes(b)) continue;
+      if (zoneWith(state, b.x, b.y, trusted)) {
+        trusted.push(b);
+        grew = true;
+      }
     }
-    keep.push(b);
   }
-  if (!dropped.length) return 0;
-  state.buildings = keep;
-  for (const type of dropped) {
-    if (!state.blueprints.includes(type)) state.blueprints.push(type);
+  const bad = anchors.filter((b) => !trusted.includes(b));
+  if (!bad.length) return 0;
+  state.buildings = state.buildings.filter((b) => !bad.includes(b));
+  for (const b of bad) {
+    if (!state.blueprints.includes(b.type)) state.blueprints.push(b.type);
   }
-  if (state.sel?.kind === "board" && !keep.some((b) => b.uid === state.sel.uid)) state.sel = null;
-  return dropped.length;
+  if (state.sel?.kind === "board" && !state.buildings.some((b) => b.uid === state.sel.uid)) state.sel = null;
+  return bad.length;
 }
 
 export function selectBlueprint(state, type) {
@@ -514,9 +539,6 @@ export function tryPlace(state, x, y) {
     if (quota && quota.left <= 0) return { ok: false, reason: "quota", type };
     const nodeLeft = nodeQuota(state, type);
     if (nodeLeft && nodeLeft.left <= 0) return { ok: false, reason: "quota", type };
-    if (def.anchor && !inBuildZone(state, x, y, null, { settledAnchorsOnly: true }) && inBuildZone(state, x, y)) {
-      return { ok: false, reason: "anchor-step", type };
-    }
     if (!inBuildZone(state, x, y)) return { ok: false, reason: "range", type };
     if (!canPlace(state, type, x, y)) return { ok: false, reason: "invalid", type };
     const cost = buildCost(state, type);
@@ -529,12 +551,12 @@ export function tryPlace(state, x, y) {
   }
   const b = state.buildings.find((item) => item.uid === state.sel.uid);
   if (!b) return { ok: false, reason: "noselection" };
-  if (!canMove(state, b)) return { ok: false, reason: "locked" };
+  if (!canMove(state, b)) {
+    if (buildings[b.type]?.anchor && anchorHoldsBuildings(state, b)) return { ok: false, reason: "anchor-busy", type: b.type };
+    return { ok: false, reason: "locked" };
+  }
   if (b.x === x && b.y === y) return { ok: true, uid: b.uid };
   const ignoreAnchor = buildings[b.type]?.anchor ? b.uid : null;
-  if (buildings[b.type]?.anchor && !inBuildZone(state, x, y, ignoreAnchor, { settledAnchorsOnly: true }) && inBuildZone(state, x, y, ignoreAnchor)) {
-    return { ok: false, reason: "anchor-step", type: b.type };
-  }
   if (!inBuildZone(state, x, y, ignoreAnchor)) return { ok: false, reason: "range", type: b.type };
   if (!canPlace(state, b.type, x, y, b.uid)) return { ok: false, reason: "invalid", type: b.type };
   b.x = x;

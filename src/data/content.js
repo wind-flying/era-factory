@@ -4,7 +4,7 @@
  */
 
 /** 界面上显示的版本号。改到能看出差别的时候手动加。 */
-export const BUILD = "0.4";
+export const BUILD = "0.5";
 
 export const materials = {
   food: { name: "粮食" },
@@ -831,7 +831,7 @@ export function placeFailText(type, reason, cost) {
   const name = buildings[type]?.name || "";
   if (reason === "cost") return `材料不够：${name}要${costText(cost)}。`;
   if (reason === "range") return strings.guides.range;
-  if (reason === "anchor-step") return strings.guides.anchorStep;
+  if (reason === "anchor-busy") return strings.guides.anchorBusy;
   if (reason === "quota") return buildings[type]?.node ? strings.guides.nodeQuota : strings.guides.quota;
   return strings.guides.invalid;
 }
@@ -870,7 +870,7 @@ export const strings = {
   },
   guides: {
     day1: "手上有木头和石头。放到基地旁边，再放农田。结算前都能挪开或收回。",
-    place: "点空地来建造。这回合放下、挪过或升级过的，结算前都能再改。",
+    place: "点空地来建造。这回合放下、挪过或升级过的，结算前都能再改。扩建点能一层接一层往外接，范围里站了建筑就搬不动了。",
     wave: "结算后，敌人会沿路走向基地。",
     locked: "已锁定。",
     lockedMetals: "铁、锡和铜还不能移动。",
@@ -882,6 +882,6 @@ export const strings = {
     range: "这里不在建造范围里。",
     quota: "这个时代的扩建点已经放满了。",
     nodeQuota: "这种资源点已经放满了。",
-    anchorStep: "扩建点这回合只能落在原本就够得着的地方，它自己撑出来的格子要等下回合。",
+    anchorBusy: "扩建点的范围里已经有建筑了，这一回合搬不动。",
   },
 };

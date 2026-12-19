@@ -299,6 +299,8 @@ function stockHtml(b) {
 
 function moveMark(b) {
   if (!b || buildings[b.type].fixed || state.phase !== "place") return "";
+  // 扩建点范围里有建筑就定住了，哪怕本回合刚放下也标已锁定
+  if (buildings[b.type].anchor && !canMove(state, b)) return strings.marks.locked;
   if (!b.committed || b.adjusted || b.upgradedToday) return strings.marks.adjustable;
   if (canMove(state, b)) return strings.marks.movable;
   return strings.marks.locked;

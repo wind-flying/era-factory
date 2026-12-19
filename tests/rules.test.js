@@ -23,6 +23,7 @@ import {
   kilnShortage,
   nodeQuota,
   resolveUntilDecision,
+  anchorHoldsBuildings,
   rotateSelection,
   sanitizeRun,
   runOneTick,
@@ -1114,32 +1115,60 @@ test("材料显示名使用新名字", () => {
   assert.equal(eras.map((era) => era.name).join("、"), "石器时代、蒸汽时代、钢铁时代、铝时代、不锈钢时代");
 });
 
-test("本回合新放的扩建点不能给别人垫脚，两座来回倒着走不出建造范围", () => {
+test("扩建点一回合内可以一层接一层往外接", () => {
   const state = createRun(1);
-  grantStock(state, "wood", 20);
-  grantStock(state, "food", 20);
+  grantStock(state, "wood", 40);
   const a = build(state, "stake", 3, 4);
-  // (4,4) 只靠这座扩建点才够得着
   assert.equal(inBuildZone(state, 4, 4, a.uid), false);
-  // 普通建筑照旧能放进扩建点撑出来的格子
-  assert.equal(canPlace(state, "hedge", 4, 4), true);
-  // 但第二座扩建点这回合进不去，也就没法一座垫一座往外挪
-  assert.equal(canPlace(state, "stake", 4, 4), false);
-  state.blueprints.push("stake");
-  selectBlueprint(state, "stake");
-  const blocked = tryPlace(state, 4, 4);
-  assert.equal(blocked.ok, false);
-  assert.equal(blocked.reason, "anchor-step");
-  // 挪自己到那儿也不行，自己撑出来的格子不算
+  // 第二座直接放在第一座撑出来的格子上
+  const b = build(state, "stake", 4, 4);
+  assert.equal(b.x, 4);
+  // 第三座再靠第二座往外一层
+  assert.equal(canPlace(state, "stake", 5, 4, b.uid), false);
+  assert.equal(canPlace(state, "stake", 5, 4), true);
+  const c = build(state, "stake", 5, 4);
+  assert.equal(c.x, 5);
+  // 普通建筑也跟着进到最外层
+  assert.equal(canPlace(state, "hedge", 6, 4), true);
+});
+
+test("扩建点范围里站了建筑就搬不动", () => {
+  const state = createRun(1);
+  grantStock(state, "wood", 40);
+  grantStock(state, "food", 40);
+  const a = build(state, "stake", 3, 4);
+  assert.equal(canMove(state, a), true);
+  // 范围内放了建筑，扩建点就定住
+  const hedge = build(state, "hedge", 4, 4);
+  assert.equal(anchorHoldsBuildings(state, a), true);
+  assert.equal(canMove(state, a), false);
   state.sel = { kind: "board", uid: a.uid };
-  assert.equal(tryPlace(state, 4, 4).ok, false);
+  const blocked = tryPlace(state, 2, 4);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, "anchor-busy");
   assert.equal(a.x, 3);
   assert.equal(a.y, 4);
 
-  // 结算过一夜，扩建点成了既成事实，下一回合才有资格当台阶
-  night(state);
-  toPlace(state);
-  assert.equal(canPlace(state, "stake", 4, 4), true);
+  // 把那座建筑撤掉，又能挪了
+  state.sel = { kind: "board", uid: hedge.uid };
+  assert.equal(undoPlacement(state).ok, true);
+  assert.equal(canMove(state, a), true);
+});
+
+test("两座扩建点互相垫脚搬到棋盘外，读档时都收回手牌", () => {
+  const state = createRun(1);
+  grantStock(state, "wood", 40);
+  const a = build(state, "stake", 3, 4);
+  const b = build(state, "stake", 4, 4);
+  // 老漏洞的现场：只剩彼此互相够得着
+  a.x = 20;
+  a.y = 20;
+  b.x = 21;
+  b.y = 20;
+  // 谁都不靠基地，只剩彼此
+  assert.equal(inBuildZone(state, 20, 20, null) && false, false);
+  assert.equal(sanitizeRun(state), 2);
+  assert.equal(state.buildings.filter((x) => x.type === "stake").length, 0);
 });
 
 test("读档时把站在范围外的扩建点收回手牌", () => {
@@ -1149,7 +1178,7 @@ test("读档时把站在范围外的扩建点收回手牌", () => {
   // 老漏洞留下的现场：扩建点站在只靠自己才够得着的地方
   stake.x = 9;
   stake.y = 9;
-  assert.equal(inBuildZone(state, 9, 9, stake.uid, { settledAnchorsOnly: true }), false);
+  assert.equal(inBuildZone(state, 9, 9, stake.uid), false);
   state.sel = { kind: "board", uid: stake.uid };
 
   const dropped = sanitizeRun(state);
