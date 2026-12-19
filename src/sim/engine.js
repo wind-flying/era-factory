@@ -169,7 +169,7 @@ export function buildRadius(state) {
   return eraOf(state).buildRadius || 1;
 }
 
-export function inBuildZone(state, x, y, ignoreUid = null) {
+export function inBuildZone(state, x, y, ignoreUid = null, opts = {}) {
   const radius = buildRadius(state);
   if (dist({ x, y }, state.map.core) <= radius) return true;
   if (state.map.path.some((p) => dist(p, { x, y }) <= radius)) return true;
@@ -177,6 +177,9 @@ export function inBuildZone(state, x, y, ignoreUid = null) {
     if (ignoreUid != null && b.uid === ignoreUid) continue;
     const def = buildings[b.type];
     if (!def) continue;
+    // settledAnchorsOnly：只认本回合之前就放下的扩建点。扩建点自己找落点时用它，
+    // 不然两座本回合新放的扩建点能互相垫脚，一路把建造范围搬到棋盘边缘。
+    if (opts.settledAnchorsOnly && def.anchor && !b.committed) continue;
     if (def.anchor && dist(b, { x, y }) <= def.anchor.expand) return true;
   }
   return false;
@@ -377,7 +380,8 @@ export function canPlace(state, type, x, y, ignoreUid = null) {
   if (isCoreTile(state, x, y)) return false;
   if (state.buildings.some((b) => b.x === x && b.y === y && b.uid !== ignoreUid)) return false;
   const stake = movingAnchor(state, ignoreUid);
-  if (!inBuildZone(state, x, y, stake ? stake.uid : null)) return false;
+  const zoneOpts = def.anchor ? { settledAnchorsOnly: true } : {};
+  if (!inBuildZone(state, x, y, stake ? stake.uid : null, zoneOpts)) return false;
   if (stake && (stake.x !== x || stake.y !== y) && !anchorMoveKeepsBuildings(state, stake, x, y)) return false;
   const path = onPath(state, x, y);
   if (def.place === "plain") return !path;
@@ -485,6 +489,9 @@ export function tryPlace(state, x, y) {
     if (quota && quota.left <= 0) return { ok: false, reason: "quota", type };
     const nodeLeft = nodeQuota(state, type);
     if (nodeLeft && nodeLeft.left <= 0) return { ok: false, reason: "quota", type };
+    if (def.anchor && !inBuildZone(state, x, y, null, { settledAnchorsOnly: true }) && inBuildZone(state, x, y)) {
+      return { ok: false, reason: "anchor-step", type };
+    }
     if (!inBuildZone(state, x, y)) return { ok: false, reason: "range", type };
     if (!canPlace(state, type, x, y)) return { ok: false, reason: "invalid", type };
     const cost = buildCost(state, type);
@@ -500,6 +507,9 @@ export function tryPlace(state, x, y) {
   if (!canMove(state, b)) return { ok: false, reason: "locked" };
   if (b.x === x && b.y === y) return { ok: true, uid: b.uid };
   const ignoreAnchor = buildings[b.type]?.anchor ? b.uid : null;
+  if (buildings[b.type]?.anchor && !inBuildZone(state, x, y, ignoreAnchor, { settledAnchorsOnly: true }) && inBuildZone(state, x, y, ignoreAnchor)) {
+    return { ok: false, reason: "anchor-step", type: b.type };
+  }
   if (!inBuildZone(state, x, y, ignoreAnchor)) return { ok: false, reason: "range", type: b.type };
   if (!canPlace(state, b.type, x, y, b.uid)) return { ok: false, reason: "invalid", type: b.type };
   b.x = x;

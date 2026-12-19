@@ -1112,3 +1112,31 @@ test("材料显示名使用新名字", () => {
   assert.equal(buildings.iron.name, "铁矿");
   assert.equal(eras.map((era) => era.name).join("、"), "石器时代、蒸汽时代、钢铁时代、铝时代、不锈钢时代");
 });
+
+test("本回合新放的扩建点不能给别人垫脚，两座来回倒着走不出建造范围", () => {
+  const state = createRun(1);
+  grantStock(state, "wood", 20);
+  grantStock(state, "food", 20);
+  const a = build(state, "stake", 3, 4);
+  // (4,4) 只靠这座扩建点才够得着
+  assert.equal(inBuildZone(state, 4, 4, a.uid), false);
+  // 普通建筑照旧能放进扩建点撑出来的格子
+  assert.equal(canPlace(state, "hedge", 4, 4), true);
+  // 但第二座扩建点这回合进不去，也就没法一座垫一座往外挪
+  assert.equal(canPlace(state, "stake", 4, 4), false);
+  state.blueprints.push("stake");
+  selectBlueprint(state, "stake");
+  const blocked = tryPlace(state, 4, 4);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, "anchor-step");
+  // 挪自己到那儿也不行，自己撑出来的格子不算
+  state.sel = { kind: "board", uid: a.uid };
+  assert.equal(tryPlace(state, 4, 4).ok, false);
+  assert.equal(a.x, 3);
+  assert.equal(a.y, 4);
+
+  // 结算过一夜，扩建点成了既成事实，下一回合才有资格当台阶
+  night(state);
+  toPlace(state);
+  assert.equal(canPlace(state, "stake", 4, 4), true);
+});

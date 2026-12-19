@@ -828,6 +828,7 @@ export function placeFailText(type, reason, cost) {
   const name = buildings[type]?.name || "";
   if (reason === "cost") return `材料不够：${name}要${costText(cost)}。`;
   if (reason === "range") return strings.guides.range;
+  if (reason === "anchor-step") return strings.guides.anchorStep;
   if (reason === "quota") return buildings[type]?.node ? strings.guides.nodeQuota : strings.guides.quota;
   return strings.guides.invalid;
 }
@@ -878,5 +879,6 @@ export const strings = {
     range: "这里不在建造范围里。",
     quota: "这个时代的扩建点已经放满了。",
     nodeQuota: "这种资源点已经放满了。",
+    anchorStep: "扩建点这回合只能落在原本就够得着的地方，它自己撑出来的格子要等下回合。",
   },
 };
