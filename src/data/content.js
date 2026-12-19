@@ -133,7 +133,7 @@ export const buildings = {
     anchor: { expand: 1, quota: 3 },
     cost: { wood: 2 },
     costStep: { wood: 2 },
-    costWhenProduced: { material: "gravel", cost: { gravel: 1 } },
+    costWhenCollected: { material: "gravel", cost: { gravel: 1 } },
     tags: ["anchor"],
   },
   post: {
