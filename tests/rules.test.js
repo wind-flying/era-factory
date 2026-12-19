@@ -429,6 +429,7 @@ test("蒸汽机有蒸汽并从前面拿到煤炭后，旁边工坊这一天多�
       if (steam) {
         grantStock(state, "bronze", 2);
         grantStock(state, "stone", 2);
+        grantStock(state, "coal", 2);
         state.blueprints.push("boiler");
         const wood = state.buildings.find((b) => b.type === "wood");
         state.sel = { kind: "board", uid: wood.uid };
@@ -487,6 +488,7 @@ test("蒸汽时代机器没有蒸汽时这一天不工作，锅炉从前面拿�
   grantStock(next, "wood", 3);
   grantStock(next, "stone", 3);
   grantStock(next, "bronze", 2);
+  grantStock(next, "coal", 2);
   next.blueprints.push("coke", "boiler");
   const hot = build(next, "coke", 3, 5);
   face(next, hot, 1);
@@ -498,15 +500,89 @@ test("蒸汽时代机器没有蒸汽时这一天不工作，锅炉从前面拿�
   farm2.buffer.food = 8;
   const stone = next.buildings.find((b) => b.type === "stone");
   next.sel = { kind: "board", uid: stone.uid };
+  assert.equal(tryPlace(next, 5, 4).ok, true);
+  const coalNode = spawnNode(next, "coal");
+  next.sel = { kind: "board", uid: coalNode.uid };
   assert.equal(tryPlace(next, 1, 5).ok, true);
-  stone.buffer.coal = 2;
   const boiler = build(next, "boiler", 2, 5);
   face(next, boiler, 3);
   assert.equal(steamMissing(next, hot), false);
   beginWork(next);
-  assert.equal(stone.buffer.coal, 1);
+  assert.equal(totalStock(next, "coal"), 1);
   resolveUntilDecision(next);
   assert.ok((next.producedToday.coal || 0) >= 1);
+});
+
+test("锅炉对着煤炭且库存有煤炭时，连续几天旁边蒸汽机器都能得到蒸汽", () => {
+  const state = createRun(1, { layout: field });
+  readyStock(state);
+  state.era = 1;
+  grantStock(state, "wood", 3);
+  grantStock(state, "stone", 3);
+  grantStock(state, "bronze", 2);
+  grantStock(state, "coal", 3);
+  state.blueprints.push("coke", "boiler");
+  const coke = build(state, "coke", 3, 5);
+  face(state, coke, 1);
+  const wood = state.buildings.find((b) => b.type === "wood");
+  state.sel = { kind: "board", uid: wood.uid };
+  assert.equal(tryPlace(state, 4, 5).ok, true);
+  const farm = build(state, "hedge", 3, 6);
+  const stone = state.buildings.find((b) => b.type === "stone");
+  state.sel = { kind: "board", uid: stone.uid };
+  assert.equal(tryPlace(state, 5, 4).ok, true);
+  const coalNode = spawnNode(state, "coal");
+  state.sel = { kind: "board", uid: coalNode.uid };
+  assert.equal(tryPlace(state, 1, 5).ok, true);
+  const boiler = build(state, "boiler", 2, 5);
+  face(state, boiler, 3);
+
+  for (let day = 0; day < 3; day++) {
+    wood.buffer.wood = 8;
+    farm.buffer.food = 8;
+    assert.equal(steamMissing(state, coke), false);
+    beginWork(state);
+    assert.equal(coke.steaming, true);
+    resolveUntilDecision(state);
+    assert.ok((state.producedToday.coal || 0) >= 1);
+    toPlace(state);
+    assert.equal(state.phase, "place");
+    assert.equal(steamMissing(state, coke), false);
+  }
+});
+
+test("库存没有煤炭时，前面煤炭这一天会产出，锅炉仍先供蒸汽", () => {
+  const state = createRun(1, { layout: field });
+  readyStock(state);
+  state.era = 1;
+  grantStock(state, "wood", 3);
+  grantStock(state, "stone", 3);
+  grantStock(state, "bronze", 2);
+  state.blueprints.push("coke", "boiler");
+  const coke = build(state, "coke", 3, 5);
+  face(state, coke, 1);
+  const wood = state.buildings.find((b) => b.type === "wood");
+  state.sel = { kind: "board", uid: wood.uid };
+  assert.equal(tryPlace(state, 4, 5).ok, true);
+  wood.buffer.wood = 8;
+  const farm = build(state, "hedge", 3, 6);
+  farm.buffer.food = 8;
+  const stone = state.buildings.find((b) => b.type === "stone");
+  state.sel = { kind: "board", uid: stone.uid };
+  assert.equal(tryPlace(state, 5, 4).ok, true);
+  const coalNode = spawnNode(state, "coal");
+  state.sel = { kind: "board", uid: coalNode.uid };
+  assert.equal(tryPlace(state, 1, 5).ok, true);
+  const boiler = build(state, "boiler", 2, 5);
+  face(state, boiler, 3);
+  assert.equal(totalStock(state, "coal"), 0);
+  assert.equal(steamMissing(state, coke), false);
+  beginWork(state);
+  assert.equal(coke.steaming, true);
+  assert.equal(totalStock(state, "coal"), 0);
+  resolveUntilDecision(state);
+  assert.ok((state.producedToday.coal || 0) >= 1);
+  assert.equal(totalStock(state, "coal"), (state.producedToday.coal || 0) - 1);
 });
 
 test("砖炉用铜和锡做青铜，蒸汽时代也可以把铁做成钢", () => {
@@ -676,11 +752,14 @@ test("高炉炼钢，做出钢后放置阶段点进入钢铁时代并出现油�
   build(state, "hedge", 3, 4);
   grantStock(state, "bronze", 2);
   grantStock(state, "stone", 2);
+  grantStock(state, "coal", 2);
   state.blueprints.push("boiler");
   const stone = state.buildings.find((b) => b.type === "stone");
   state.sel = { kind: "board", uid: stone.uid };
+  assert.equal(tryPlace(state, 6, 4).ok, true);
+  const coalNode = spawnNode(state, "coal");
+  state.sel = { kind: "board", uid: coalNode.uid };
   assert.equal(tryPlace(state, 1, 5).ok, true);
-  stone.buffer.coal = 2;
   const boiler = build(state, "boiler", 2, 5);
   face(state, boiler, 3);
   iron.buffer.iron = 8;

@@ -600,6 +600,7 @@ export function step(state) {
     const events = runOneTick(state);
     state.tick += 1;
     if (state.tick >= run.ticksPerDay) {
+      settleBoilerCoal(state);
       events.push(...runDayDrives(state));
       finishWork(state);
     }
@@ -777,33 +778,77 @@ function workshopConnected(state, engine, workshop) {
   return dist(engine, workshop) === 1 || sameZone(state, engine, workshop);
 }
 
-function boilerCanFeed(state, boiler) {
+function reachableCoalSources(state, boiler) {
   const spec = buildings[boiler.type].boiler;
-  if (!spec) return false;
-  return !!findSource(state, boiler, {
-    port: spec.port || "front",
-    materials: [spec.material],
-    amount: spec.consume || 1,
+  if (!spec) return [];
+  const mat = spec.material;
+  return state.buildings.filter((other) => {
+    if (!portOk(state, boiler, other, spec.port || "front")) return false;
+    return produces(other, mat) || (other.buffer[mat] || 0) > 0;
   });
 }
 
+function sourceWillProduceCoal(state, source, mat) {
+  const def = buildings[source.type];
+  const nodeOut = def.node?.outs?.find((out) => out.material === mat);
+  if (nodeOut && (nodeOut.amount || 0) > 0) return true;
+  const recipeOut = def.recipe?.output?.material === mat
+    ? def.recipe
+    : def.recipe?.alt && state.era >= def.recipe.alt.fromEra && def.recipe.alt.output?.material === mat
+      ? def.recipe.alt
+      : null;
+  if (!recipeOut) return false;
+  const primary = recipeOut.primary;
+  if (!canObtain(state, source, primary.port, primary.materials, primary.reach || 1)) return false;
+  if (def.labor && !canObtain(state, source, "any", [def.labor.material])) return false;
+  return true;
+}
+
+function boilerCanFeed(state, boiler) {
+  const spec = buildings[boiler.type].boiler;
+  if (!spec) return false;
+  const sources = reachableCoalSources(state, boiler);
+  if (!sources.length) return false;
+  if ((state.stock[spec.material] || 0) >= (spec.consume || 1)) return true;
+  return sources.some((source) => sourceWillProduceCoal(state, source, spec.material));
+}
+
 function runBoilers(state) {
-  for (const b of state.buildings) {
+  state.boilerCoalDue = [];
+  const boilers = state.buildings
+    .filter((b) => buildings[b.type].boiler)
+    .sort((a, b) => a.uid - b.uid);
+  for (const b of boilers) {
     const spec = buildings[b.type].boiler;
-    if (!spec) continue;
-    const src = findSource(state, b, {
-      port: spec.port || "front",
-      materials: [spec.material],
-      amount: spec.consume || 1,
-    });
-    if (!src) continue;
-    pullFrom(src, spec.consume || 1);
+    const sources = reachableCoalSources(state, b);
+    if (!sources.length) continue;
+    const mat = spec.material;
+    const need = spec.consume || 1;
+    if ((state.stock[mat] || 0) >= need) {
+      state.stock[mat] -= need;
+      if (state.stock[mat] <= 0) delete state.stock[mat];
+      b.steaming = true;
+      continue;
+    }
+    const producer = sources.find((source) => sourceWillProduceCoal(state, source, mat));
+    if (!producer) continue;
     b.steaming = true;
+    state.boilerCoalDue.push({ sourceUid: producer.uid, mat, amount: need });
   }
   for (const b of state.buildings) {
     if (!buildings[b.type].needsSteam) continue;
     b.steaming = state.buildings.some((other) => buildings[other.type].boiler && other.steaming && dist(other, b) === 1);
   }
+}
+
+function settleBoilerCoal(state) {
+  for (const due of state.boilerCoalDue || []) {
+    const source = state.buildings.find((b) => b.uid === due.sourceUid);
+    if (!source || (source.buffer[due.mat] || 0) < due.amount) continue;
+    source.buffer[due.mat] -= due.amount;
+    if (source.buffer[due.mat] <= 0) delete source.buffer[due.mat];
+  }
+  state.boilerCoalDue = [];
 }
 
 export function steamMissing(state, building) {
