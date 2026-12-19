@@ -37,8 +37,12 @@ import {
   upgradeBuilding,
   upgradeCost,
 } from "../sim/engine.js";
+import { clearGame, isResumable, loadGame, saveGame } from "../sim/save.js";
 import { guideFor, terrainHint } from "./guide.js";
 import { glyph } from "./glyphs.js";
+import { menuHtml } from "./menu.js";
+import { readSettings, writeSettings } from "./settings.js";
+import { play, setSoundEnabled, unlockAudio } from "./sound.js";
 
 const DNAME = ["n", "e", "s", "w"];
 const STOCK_ORDER = Object.keys(materials);
@@ -46,13 +50,17 @@ const STOCK_ORDER = Object.keys(materials);
 const app = document.querySelector("#app");
 const params = new URLSearchParams(location.search);
 
+const settings = readSettings();
+let screen = "menu";
+let resumeInfo = null;
+let menuNote = "";
 let state = null;
 let hover = null;
 let cardPreview = null;
 let view = { x: 0, y: 0, scale: 1 };
 let drag = null;
 let dragged = false;
-let fast = sessionStorage.getItem("linfang-fast") === "1";
+let fast = settings.fast;
 let timer = 0;
 let invalidTimer = 0;
 let invalidUntil = 0;
@@ -66,7 +74,7 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-function boot(seed) {
+function resetView() {
   stop();
   hover = null;
   cardPreview = null;
@@ -79,8 +87,46 @@ function boot(seed) {
   floats = [];
   shots = [];
   shaking = false;
+}
+
+function boot(seed) {
+  resetView();
+  screen = "game";
   state = createRun(seed);
   render();
+  persist();
+}
+
+function refreshResume() {
+  const result = loadGame();
+  resumeInfo = result.ok ? result : null;
+  if (!result.ok && result.error !== "empty" && result.error !== "storage") {
+    menuNote = "上一局的存档读不回来，已经清掉了，只能重开。";
+  }
+  return resumeInfo;
+}
+
+function showMenu(note = "") {
+  resetView();
+  screen = "menu";
+  menuNote = note;
+  refreshResume();
+  renderMenu();
+}
+
+function renderMenu() {
+  app.innerHTML = menuHtml({ resume: resumeInfo, settings, note: menuNote });
+}
+
+function persist() {
+  if (!state || screen !== "game") return;
+  if (state.phase === "win" || state.phase === "lose") {
+    clearGame();
+    return;
+  }
+  // 动画中途不覆盖上一个决策点，刷新后回到能改布局的那一步
+  if (!isResumable(state)) return;
+  saveGame(state);
 }
 
 function stop() {
@@ -382,7 +428,7 @@ function dockHtml() {
     return `<div class="pick"><div class="cards offers">${cards}</div><div class="actions"><button type="button" class="act" data-act="unlock"${choicePick ? "" : " disabled"}>解锁${esc(name)}</button></div></div>`;
   }
   if (state.phase === "win" || state.phase === "lose") {
-    return `<div class="actions end"><button type="button" class="act" data-act="again">${esc(strings.again)}</button></div>`;
+    return `<div class="actions end"><button type="button" class="act" data-act="again">${esc(strings.again)}</button><button type="button" class="act quiet" data-act="menu">回主菜单</button></div>`;
   }
   if (state.phase === "work" || state.phase === "combat") {
     return `<div class="actions"><button type="button" class="act quiet${fast ? " on" : ""}" data-act="fast">${esc(fast ? strings.slow : strings.speed)}</button><button type="button" class="act" data-act="skip">${esc(strings.skip)}</button></div>`;
@@ -397,6 +443,10 @@ function dockHtml() {
 }
 
 function render() {
+  if (screen === "menu" || !state) {
+    renderMenu();
+    return;
+  }
   const now = performance.now();
   if (state.phase === "work" || state.phase === "combat") floats = floats.filter((f) => now - f.born < 460);
   else {
@@ -418,7 +468,10 @@ function render() {
   app.innerHTML = `<div class="shell${narrow() ? " phone" : ""}" data-phase="${state.phase}" data-day="${state.day}" data-mult="${state.morningMult}">
     <header>
       <h1>${esc(strings.title)}</h1>
-      <p class="status">${statusHtml()}</p>
+      <div class="headright">
+        <p class="status">${statusHtml()}</p>
+        <button type="button" class="act quiet menubtn" data-act="menu">菜单</button>
+      </div>
     </header>
     <div class="guidebox ${state.phase}">
       <p class="guide">${esc(guide.main)}</p>
@@ -460,15 +513,25 @@ function tickLoop() {
     return;
   }
   const prev = state.phase;
+  const prevEra = state.era;
   const events = step(state);
   const born = performance.now();
   pushFloats(events, born);
+  if (state.era !== prevEra) play("era");
+  if (events.some((e) => e.type === "shot")) play("shot");
+  if (events.some((e) => e.type === "core" || e.type === "path")) play("hurt");
+  if (state.phase !== prev) {
+    if (state.phase === "choice" || state.phase === "offer") play("unlock");
+    else if (state.phase === "win") play("win");
+    else if (state.phase === "lose") play("lose");
+  }
   if (prev === "work" && state.phase === "combat") {
     for (const b of state.buildings) {
       if (b.upkeepTaken) floats.push({ x: b.x, y: b.y, text: `消耗${b.upkeepTaken}`, kind: "hurt", born });
     }
   }
   render();
+  persist();
   if (state.phase === "work" || state.phase === "combat") {
     const delay = fast ? 40 : state.phase === "combat" ? 280 : 180;
     timer = setTimeout(tickLoop, delay);
@@ -478,6 +541,7 @@ function tickLoop() {
 function onStart() {
   if (state.phase !== "place") return;
   if (!beginWork(state).ok) return;
+  play("settle");
   tickLoop();
 }
 
@@ -501,7 +565,9 @@ function onTile(x, y) {
       const res = tryPlace(state, x, y);
       if (res.ok) {
         failText = "";
+        play("place");
         render();
+        persist();
         return;
       }
       if (b && !buildings[b.type].fixed) {
@@ -523,37 +589,103 @@ function onTile(x, y) {
 
 function onAct(act) {
   if (act === "start") onStart();
-  else if (act === "undo") {
+  else if (act === "menu") {
+    persist();
+    showMenu();
+    return;
+  } else if (act === "undo") {
     undoPlacement(state);
+    play("undo");
     render();
   } else if (act === "undo-up") {
     undoUpgrade(state);
+    play("undo");
     render();
   } else if (act === "upgrade") {
     const b = selectedBuilding();
-    if (b) upgradeBuilding(state, b.uid);
+    if (b && upgradeBuilding(state, b.uid).ok) play("place");
     render();
   } else if (act === "rotate") {
     rotateSelection(state);
     render();
   } else if (act === "fast") {
     fast = !fast;
-    sessionStorage.setItem("linfang-fast", fast ? "1" : "0");
+    settings.fast = fast;
+    writeSettings(settings);
     render();
   } else if (act === "skip") {
     stop();
+    const prev = state.phase;
+    const prevEra = state.era;
     resolveUntilDecision(state);
+    if (state.era !== prevEra) play("era");
+    if (state.phase !== prev && (state.phase === "choice" || state.phase === "offer")) play("unlock");
+    else if (state.phase === "win") play("win");
+    else if (state.phase === "lose") play("lose");
     render();
   } else if (act === "unlock") {
-    if (choicePick && chooseOffer(state, choicePick).ok) render();
+    if (choicePick && chooseOffer(state, choicePick).ok) {
+      play("unlock");
+      render();
+    }
   } else if (act === "choose") {
-    if (choicePick && choose(state, choicePick).ok) render();
+    if (choicePick && choose(state, choicePick).ok) {
+      play("unlock");
+      render();
+    }
   } else if (act === "enter-era") {
-    if (enterEra(state).ok) render();
-  } else if (act === "again") boot((state.seed + 1) % 100000);
+    if (enterEra(state).ok) {
+      play("era");
+      render();
+    }
+  } else if (act === "again") {
+    boot((state.seed + 1) % 100000);
+    return;
+  }
+  persist();
+}
+
+function onMenu(item) {
+  if (item === "resume") {
+    const result = loadGame();
+    if (!result.ok) {
+      showMenu("上一局的存档读不回来，只能重开。");
+      return;
+    }
+    resetView();
+    screen = "game";
+    state = result.state;
+    render();
+    return;
+  }
+  if (item === "new") {
+    clearGame();
+    boot(Date.now() % 100000);
+    return;
+  }
+  if (item === "sound") {
+    settings.sound = !settings.sound;
+    writeSettings(settings);
+    setSoundEnabled(settings.sound);
+    if (settings.sound) play("place");
+    renderMenu();
+    return;
+  }
+  if (item === "fast") {
+    settings.fast = !settings.fast;
+    fast = settings.fast;
+    writeSettings(settings);
+    renderMenu();
+  }
 }
 
 app.addEventListener("click", (e) => {
+  unlockAudio();
+  const menu = e.target.closest("[data-menu]");
+  if (menu) {
+    onMenu(menu.dataset.menu);
+    return;
+  }
   if (dragged) {
     dragged = false;
     return;
@@ -621,12 +753,12 @@ function showCardPreview(type, anchor) {
 }
 
 function applyView() {
-  const play = app.querySelector(".play");
-  if (play) play.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.scale})`;
+  const node = app.querySelector(".play");
+  if (node) node.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.scale})`;
 }
 
 app.addEventListener("mouseover", (e) => {
-  if (!state) return;
+  if (!state || screen === "menu") return;
   const card = e.target.closest("[data-blue], [data-pick]");
   if (card) {
     const type = card.dataset.blue || card.dataset.pick;
@@ -653,6 +785,7 @@ app.addEventListener("mouseover", (e) => {
 
 app.addEventListener("pointerdown", (e) => {
   if (!state || e.button) return;
+  unlockAudio();
   const stage = e.target.closest(".stage");
   if (!stage) return;
   drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
@@ -690,7 +823,17 @@ app.addEventListener("pointerdown", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (!state || e.repeat) return;
+  if (e.repeat) return;
+  if (screen === "menu") {
+    if (e.key === "Enter") onMenu(resumeInfo?.ok ? "resume" : "new");
+    return;
+  }
+  if (!state) return;
+  if (e.key === "Escape") {
+    persist();
+    showMenu();
+    return;
+  }
   if (e.key === "Enter") {
     if (state.phase === "place") onStart();
     else if (state.phase === "offer" && choicePick) onAct("unlock");
@@ -701,7 +844,9 @@ document.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("resize", () => {
-  if (state) render();
+  if (state && screen === "game") render();
 });
 
-boot(Number(params.get("seed")) || (Date.now() % 100000));
+const seedParam = Number(params.get("seed"));
+if (seedParam) boot(seedParam);
+else showMenu();

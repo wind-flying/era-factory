@@ -8,8 +8,12 @@ npm start
 
 浏览器打开 http://localhost:4173
 
+打开先看到主菜单：继续上一局、开始新局、声音和动画快慢。对局里右上角「菜单」或 Esc 回到主菜单，回来时从上一个决策点接着打。按键：回车结算，R 旋转，U 收回。
+
 静态页面也可以从 https://wind-flying.github.io/era-factory/ 打开。脚本和样式都用相对路径。
 
 ```bash
 npm test
 ```
+
+测试覆盖规则和存档：`tests/rules.test.js`、`tests/save.test.js`。
