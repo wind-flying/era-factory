@@ -57,6 +57,10 @@ let resumeInfo = null;
 let menuNote = "";
 let state = null;
 let hover = null;
+// 鼠标真的在棋盘上动过，才画手里那张卡的预览。
+// 开局菜单一关，指针恰好压在棋盘上也会触发一次 mouseover，
+// 那时不该凭空冒出一棵树。
+let pointerMoved = false;
 let cardPreview = null;
 let view = { x: 0, y: 0, scale: 1 };
 let drag = null;
@@ -78,6 +82,7 @@ function esc(s) {
 function resetView() {
   stop();
   hover = null;
+  pointerMoved = false;
   cardPreview = null;
   view = { x: 0, y: 0, scale: 1 };
   drag = null;
@@ -733,7 +738,7 @@ function paintPreview() {
     if (mark) el.classList.add(mark);
     if (aim && aim.x === x && aim.y === y) el.classList.add(aim.link && !aim.link.connected ? "aim-bad" : "aim");
     el.querySelector(".ghost")?.remove();
-    if (hover && hover.x === x && hover.y === y && validHere(x, y) && !buildingAt(state, x, y)) {
+    if (pointerMoved && hover && hover.x === x && hover.y === y && validHere(x, y) && !buildingAt(state, x, y)) {
       const type = selectedType(state);
       const face = buildings[type].facing ? (state.sel.kind === "board" ? selectedBuilding()?.facing : facingFor(state, type, x, y)) : null;
       el.insertAdjacentHTML("afterbegin", `<div class="ghost">${glyph(type)}${face != null ? `<i class="port ${DNAME[face]}"></i><i class="arrow ${DNAME[face]}"></i>` : ""}</div>`);
@@ -766,6 +771,10 @@ function applyView() {
   const node = app.querySelector(".play");
   if (node) node.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.scale})`;
 }
+
+app.addEventListener("mousemove", () => {
+  pointerMoved = true;
+}, { passive: true });
 
 app.addEventListener("mouseover", (e) => {
   if (!state || screen === "menu") return;
@@ -829,6 +838,7 @@ app.addEventListener("pointerdown", (e) => {
   if (!state || state.phase !== "place" || e.pointerType === "mouse") return;
   const t = e.target.closest("[data-x]");
   if (!t) return;
+  pointerMoved = true;
   hover = { x: Number(t.dataset.x), y: Number(t.dataset.y) };
 });
 

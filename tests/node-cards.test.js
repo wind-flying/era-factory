@@ -121,3 +121,14 @@ test("资源点卡不会重复发，手牌里只有一张", () => {
   toPlace(state);
   assert.equal(state.blueprints.filter((id) => id === "clay").length, 1);
 });
+
+test("开局棋盘上只有基地，木头和石头在手上", () => {
+  const state = createRun(11);
+  assert.deepEqual(
+    state.buildings.map((b) => b.type),
+    ["core"],
+  );
+  assert.ok(state.blueprints.includes("wood"));
+  assert.ok(state.blueprints.includes("stone"));
+  assert.deepEqual(nodeQuota(state, "wood"), { used: 0, quota: 2, left: 2 });
+});

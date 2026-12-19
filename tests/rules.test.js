@@ -180,12 +180,12 @@ test("功能句写取料、产出、范围和花费，不含旧称呼", () => {
   assert.equal(buildingBrief("barn"), "把前面的粮食搬过来。存的粮食越多，旁边的工坊每次做得越多。");
   assert.equal(buildingBrief("tower"), "从前面拿金属，用来射击。");
   assert.match(buildingDetail("stake"), /最多放 3 座/);
-  assert.match(buildingDetail("kiln"), /拿 1 个粘土/);
+  assert.match(buildingDetail("kiln"), /拿 4 个粘土/);
   assert.match(buildingDetail("kiln"), /沙子/);
   assert.match(buildingDetail("engine"), /1 个煤炭/);
   assert.match(buildingDetail("boiler"), /1 个煤炭/);
   assert.equal(strings.marks.steam, "没有蒸汽");
-  assert.match(buildingDetail("blast"), /再多拿 1 个铁/);
+  assert.match(buildingDetail("blast"), /再多拿 4 个铁/);
   assert.equal(strings.endings.core, "基地被攻破了。路上的敌人打到了基地。");
   assert.equal(strings.endings.coreLow, "基地被攻破了。今天的倍率低，哨塔射击次数少。");
   assert.equal(strings.guides.day1, "手上有木头和石头。放到基地旁边，再放农田。结算前都能挪开或收回。");
@@ -397,7 +397,7 @@ test("砖窑用粘土做砖，旁边没有粮食就不开工", () => {
   assert.ok((kiln.buffer.brick || 0) >= 1);
 });
 
-test("砖窑旁边有沙子时每次多做 1 个砖", () => {
+test("砖窑旁边有沙子时每次多做 4 个砖", () => {
   const state = createRun(1, { layout: field });
   readyStock(state);
   grantStock(state, "stone", 2);
@@ -410,7 +410,7 @@ test("砖窑旁边有沙子时每次多做 1 个砖", () => {
   clay.buffer.food = 4;
   clay.buffer.clay = 4;
   runOneTick(state);
-  assert.equal(kiln.buffer.brick, 1);
+  assert.equal(kiln.buffer.brick, 4);
   const stone = state.buildings.find((b) => b.type === "stone");
   state.sel = { kind: "board", uid: stone.uid };
   assert.equal(tryPlace(state, 1, 5).ok, true);
@@ -422,7 +422,7 @@ test("砖窑旁边有沙子时每次多做 1 个砖", () => {
   clay.buffer.clay = 4;
   kiln.buffer.brick = 0;
   runOneTick(state);
-  assert.equal(kiln.buffer.brick, 2);
+  assert.equal(kiln.buffer.brick, 8);
 });
 
 test("蒸汽机有蒸汽并从前面拿到煤炭后，旁边工坊这一天多开工一次，工棚仍每次多做", () => {
@@ -485,11 +485,11 @@ test("蒸汽机有蒸汽并从前面拿到煤炭后，旁边工坊这一天多�
   const boosted = dayBricks({ shed: true });
   const drivenBoost = dayBricks({ engine: true, coal: 2, steam: true, shed: true });
   assert.equal(plain, 4);
-  assert.equal(driven, 5);
+  assert.equal(driven, 8);
   assert.equal(dry, 4);
   assert.equal(cold, 4);
   assert.equal(boosted, 8);
-  assert.equal(drivenBoost, 10);
+  assert.equal(drivenBoost, 16);
 });
 
 test("蒸汽时代机器没有蒸汽时这一天不工作，锅炉从前面拿煤炭后旁边机器可以工作", () => {
@@ -782,8 +782,8 @@ test("同一种第二座工棚贴在同一座建筑旁边时加成是 0，再加
   build(state, "shed", 2, 5);
   const two = adjacencyBonus(state, hedge);
   assert.equal(before, 0);
-  assert.equal(one, 1);
-  assert.equal(two, 1);
+  assert.equal(one, 4);
+  assert.equal(two, 4);
 });
 
 test("做出砖之后可以花砖升级农田、砖窑和砖炉，本回合能撤销", () => {
@@ -900,7 +900,7 @@ test("抽油机采出石油后，放置阶段可以进入铝时代，并检查�
   assert.ok(pumpSpot, "need a tile beside the oil field");
   const pump = build(state, "pump", pumpSpot[0], pumpSpot[1]);
   runOneTick(state);
-  assert.ok((pump.buffer.oil || 0) >= 2);
+  assert.ok((pump.buffer.oil || 0) >= 8);
   state.producedTotal.oil = 2;
   state.phase = "place";
   assert.equal(canEnterEra(state), true);
@@ -936,7 +936,7 @@ test("抽油机采出石油后，放置阶段可以进入铝时代，并检查�
   state.buildings.find((b) => b.x === foodSpot[0] && b.y === foodSpot[1]).buffer.food = 4;
   clay.buffer.clay = 4;
   runOneTick(state);
-  assert.ok((alu.buffer.aluminum || 0) >= 1);
+  assert.ok((alu.buffer.aluminum || 0) >= 4);
 
   state.producedTotal.aluminum = 1;
   state.producedTotal.polyethylene = 1;
@@ -948,11 +948,11 @@ test("抽油机采出石油后，放置阶段可以进入铝时代，并检查�
   toPlace(state);
   assert.equal(state.blueprints.includes("sspost"), true);
 
-  grantStock(state, "steel", 3);
+  grantStock(state, "steel", 8);
   grantStock(state, "aluminum", 1);
   state.blueprints.push("ssfurnace");
   const steelNode = spawnNode(state, "iron");
-  steelNode.buffer.steel = 4;
+  steelNode.buffer.steel = 8;
   const ssSpot = [
     [steelNode.x + 1, steelNode.y],
     [steelNode.x - 1, steelNode.y],
@@ -971,9 +971,9 @@ test("抽油机采出石油后，放置阶段可以进入铝时代，并检查�
     if (meal) {
       build(state, "hedge", meal[0], meal[1]);
       state.buildings.find((b) => b.x === meal[0] && b.y === meal[1]).buffer.food = 4;
-      steelNode.buffer.steel = 4;
+      steelNode.buffer.steel = 8;
       runOneTick(state);
-      assert.ok((ss.buffer.stainless || 0) >= 1);
+      assert.ok((ss.buffer.stainless || 0) >= 4);
     }
   }
 });

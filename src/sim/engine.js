@@ -703,11 +703,9 @@ export function adjacencyBonus(state, building) {
     groups.set(other.type, list);
   }
   let add = pairBonus(state, building);
+  // 同一种建筑贴两座，只算加成最高的那一座，第二座起是 0。
   for (const amounts of groups.values()) {
-    amounts.sort((a, b) => b - a);
-    amounts.forEach((amount, index) => {
-      add += Math.floor(amount / (index + 1));
-    });
+    add += Math.max(...amounts);
   }
   return add;
 }
