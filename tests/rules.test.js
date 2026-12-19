@@ -213,6 +213,36 @@ test("页面用相对路径，能放在 /era-factory/ 下", () => {
   assert.equal(html.includes('href="/'), false);
 });
 
+test("本回合扩建点不能挪到只靠自己打开的格子，范围内仍可挪，也不能把其他建筑留在范围外", () => {
+  const state = createRun(1);
+  grantStock(state, "wood", 8);
+  const stake = build(state, "stake", 3, 4);
+  state.sel = { kind: "board", uid: stake.uid };
+  assert.equal(inBuildZone(state, 4, 4), true);
+  assert.equal(inBuildZone(state, 4, 4, stake.uid), false);
+  assert.equal(canPlace(state, "stake", 4, 4, stake.uid), false);
+  assert.equal(tryPlace(state, 4, 4).ok, false);
+  assert.equal(stake.x, 3);
+  assert.equal(stake.y, 4);
+  assert.equal(canPlace(state, "stake", 4, 3, stake.uid), true);
+  assert.equal(tryPlace(state, 4, 3).ok, true);
+  assert.equal(stake.x, 4);
+  assert.equal(stake.y, 3);
+
+  const next = createRun(1);
+  grantStock(next, "wood", 8);
+  const mover = build(next, "stake", 3, 4);
+  const farm = build(next, "hedge", 4, 4);
+  next.sel = { kind: "board", uid: mover.uid };
+  assert.equal(inBuildZone(next, farm.x, farm.y), true);
+  assert.equal(canPlace(next, "stake", 1, 4, mover.uid), false);
+  assert.equal(tryPlace(next, 1, 4).ok, false);
+  assert.equal(mover.x, 3);
+  assert.equal(mover.y, 4);
+  assert.equal(farm.x, 4);
+  assert.equal(farm.y, 4);
+});
+
 test("建造范围限制落点，扩建点扩一格且结算后锁定不退名额", () => {
   const state = createRun(1, { layout: field });
   assert.equal(inBuildZone(state, 0, 0), false);

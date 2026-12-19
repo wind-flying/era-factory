@@ -186,16 +186,36 @@ export function buildRadius(state) {
   return eraOf(state).buildRadius || 1;
 }
 
-export function inBuildZone(state, x, y) {
+export function inBuildZone(state, x, y, ignoreUid = null) {
   const radius = buildRadius(state);
   if (dist({ x, y }, state.map.core) <= radius) return true;
   if (state.map.path.some((p) => dist(p, { x, y }) <= radius)) return true;
   for (const b of state.buildings) {
+    if (ignoreUid != null && b.uid === ignoreUid) continue;
     const def = buildings[b.type];
     if (!def) continue;
     if (def.anchor && dist(b, { x, y }) <= def.anchor.expand) return true;
   }
   return false;
+}
+
+function movingAnchor(state, ignoreUid) {
+  if (ignoreUid == null) return null;
+  const building = state.buildings.find((item) => item.uid === ignoreUid);
+  if (!building || !buildings[building.type]?.anchor) return null;
+  return building;
+}
+
+function anchorMoveKeepsBuildings(state, stake, x, y) {
+  const covered = state.buildings.filter((b) => b.uid !== stake.uid && inBuildZone(state, b.x, b.y));
+  const ox = stake.x;
+  const oy = stake.y;
+  stake.x = x;
+  stake.y = y;
+  const ok = covered.every((b) => inBuildZone(state, b.x, b.y));
+  stake.x = ox;
+  stake.y = oy;
+  return ok;
 }
 
 function placeStartNodes(state) {
@@ -375,7 +395,9 @@ export function canPlace(state, type, x, y, ignoreUid = null) {
   if (!def || def.fixed) return false;
   if (isCoreTile(state, x, y)) return false;
   if (state.buildings.some((b) => b.x === x && b.y === y && b.uid !== ignoreUid)) return false;
-  if (!inBuildZone(state, x, y)) return false;
+  const stake = movingAnchor(state, ignoreUid);
+  if (!inBuildZone(state, x, y, stake ? stake.uid : null)) return false;
+  if (stake && (stake.x !== x || stake.y !== y) && !anchorMoveKeepsBuildings(state, stake, x, y)) return false;
   const path = onPath(state, x, y);
   if (def.place === "plain") return !path;
   if (def.place === "plain-or-path") return true;
@@ -494,7 +516,8 @@ export function tryPlace(state, x, y) {
   if (!b) return { ok: false, reason: "noselection" };
   if (!canMove(state, b)) return { ok: false, reason: "locked" };
   if (b.x === x && b.y === y) return { ok: true, uid: b.uid };
-  if (!inBuildZone(state, x, y)) return { ok: false, reason: "range", type: b.type };
+  const ignoreAnchor = buildings[b.type]?.anchor ? b.uid : null;
+  if (!inBuildZone(state, x, y, ignoreAnchor)) return { ok: false, reason: "range", type: b.type };
   if (!canPlace(state, b.type, x, y, b.uid)) return { ok: false, reason: "invalid", type: b.type };
   b.x = x;
   b.y = y;
