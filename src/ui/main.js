@@ -1,39 +1,52 @@
-import { buildingText, buildings, eras, materials, run, strings } from "../data/content.js";
+import { buildingBrief, buildings, costText, eras, materials, run, strings } from "../data/content.js";
 import {
   DIRS,
-  acceptOffers,
+  adjacencyLinks,
+  anchorQuota,
   beginWork,
+  buildCost,
   buildingAt,
   canMove,
   canPlace,
   canUndo,
+  canUndoUpgrade,
+  canUpgrade,
   choose,
+  chooseOffer,
   clearSelection,
   createRun,
   facingFor,
+  inBuildZone,
   isCovered,
   isOutsideProducer,
   onPath,
+  outsideProducers,
+  resolveUntilDecision,
   rotateSelection,
   selectBoard,
-  selectHand,
+  selectBlueprint,
   selectedType,
   step,
+  stockSummary,
+  supplyLink,
   tryPlace,
   undoPlacement,
+  undoUpgrade,
+  upgradeBuilding,
+  upgradeCost,
 } from "../sim/engine.js";
 import { guideFor, terrainHint } from "./guide.js";
 import { glyph } from "./glyphs.js";
 
 const DNAME = ["n", "e", "s", "w"];
-const STOCK_ORDER = ["ingot", "ore", "coal", "stone", "wood", "millet"];
+const STOCK_ORDER = Object.keys(materials);
 
 const app = document.querySelector("#app");
 const params = new URLSearchParams(location.search);
 
 let state = null;
 let hover = null;
-let fast = false;
+let fast = sessionStorage.getItem("linfang-fast") === "1";
 let timer = 0;
 let invalidTimer = 0;
 let invalidUntil = 0;
@@ -49,7 +62,6 @@ function esc(s) {
 function boot(seed) {
   stop();
   hover = null;
-  fast = false;
   invalidUntil = 0;
   choicePick = null;
   floats = [];
@@ -68,29 +80,23 @@ function narrow() {
   return window.innerWidth < 720;
 }
 
-function dockReserve() {
-  const phone = narrow();
-  if (state.phase === "choice") return phone ? Math.min(280, Math.round(window.innerHeight * 0.42)) : 220;
-  if (state.phase === "offer") return phone ? Math.min(220, Math.round(window.innerHeight * 0.36)) : 168;
-  return phone ? 108 : 96;
+let fitted = { gap: 3, tile: 48 };
+let fitting = false;
+
+function metrics() {
+  return fitted;
 }
 
-function metrics(hasSub) {
-  const gap = narrow() ? 3 : 4;
-  const chrome = (narrow() ? 132 : 168) + (hasSub ? (narrow() ? 36 : 28) : 0) + dockReserve();
-  const availW = Math.max(240, window.innerWidth - (narrow() ? 28 : 64));
-  const availH = Math.max(160, window.innerHeight - chrome);
+function measureBoard() {
+  const stage = app.querySelector(".stage");
+  const gap = narrow() ? 2 : 3;
+  const frame = 16;
+  const availW = Math.max(180, Math.min(stage?.clientWidth || window.innerWidth, window.innerWidth) - frame);
+  const availH = Math.max(140, (stage?.clientHeight || 280) - frame);
   const w = state.map.w;
   const h = state.map.h;
-  const tile = Math.max(28, Math.min(88, Math.floor(Math.min((availW - gap * (w - 1)) / w, (availH - gap * (h - 1)) / h))));
+  const tile = Math.max(18, Math.floor(Math.min((availW - gap * (w - 1)) / w, (availH - gap * (h - 1)) / h)));
   return { gap, tile };
-}
-
-function chipTag(type) {
-  const def = buildings[type];
-  if (!def?.military) return "";
-  if (state.buildings.some((b) => b.type === type)) return "";
-  return state.morningMult >= (def.offer?.scaleAt ?? 4) ? "可放" : "先拿着";
 }
 
 function selectedBuilding() {
@@ -110,38 +116,12 @@ function validHere(x, y) {
   return canPlace(state, type, x, y);
 }
 
-function besideAim(def, x, y) {
-  for (const [dx, dy] of DIRS) {
-    const other = buildingAt(state, x + dx, y + dy);
-    if (!other) continue;
-    if ((def.aim.materials || []).some((m) => (other.buffer[m] || 0) > 0)) return true;
-    const outs = buildings[other.type].node?.outs || buildings[other.type].produce?.outs || [];
-    if (outs.some((o) => def.aim.materials?.includes(o.material))) return true;
-  }
-  return false;
-}
-
-function hinted(x, y) {
-  if (state.phase !== "place" || state.sel?.kind !== "hand") return false;
-  if (!validHere(x, y)) return false;
-  const def = buildings[selectedType(state)];
-  if (!def) return false;
-  if (def.collect) {
-    return state.buildings.some((b) => buildings[b.type].node && Math.abs(b.x - x) + Math.abs(b.y - y) <= def.collect.radius);
-  }
-  if (def.collectRelay) return isCovered(state, x, y);
-  if (def.pathEffect && !def.recipe) return onPath(state, x, y);
-  if (def.military) return besideAim(def, x, y);
-  if (def.aim) return besideAim(def, x, y);
-  return false;
-}
-
 function anchorOf(type) {
   if (state.sel?.kind === "board") {
     const b = selectedBuilding();
     return b ? { x: b.x, y: b.y } : null;
   }
-  if (state.sel?.kind === "hand" && hover && canPlace(state, type, hover.x, hover.y)) return { x: hover.x, y: hover.y };
+  if (state.sel?.kind === "blueprint" && hover && canPlace(state, type, hover.x, hover.y)) return { x: hover.x, y: hover.y };
   return null;
 }
 
@@ -149,35 +129,32 @@ function rangeMark(x, y) {
   if (state.phase !== "place" || !state.sel || state.sel.kind === "locked") return "";
   const type = selectedType(state);
   const def = type && buildings[type];
-  const radius = def?.collect?.radius || def?.collectRelay?.radius || def?.relay?.radius || def?.military?.range || 0;
-  if (!radius) return "";
+  if (!def) return "";
   const origin = anchorOf(type);
   if (!origin) return "";
   const d = Math.abs(x - origin.x) + Math.abs(y - origin.y);
-  if (d <= 0 || d > radius) return "";
-  if (def.collect || def.collectRelay) return def.collectRelay && !isCovered(state, origin.x, origin.y) ? "preview-dead" : "preview-cover";
-  return def.relay ? "in-relay" : "in-tower";
+  if (def.collect && d > 0 && d <= def.collect.radius) return "preview-cover";
+  if (def.collectRelay && d > 0 && d <= def.collectRelay.radius) return isCovered(state, origin.x, origin.y) ? "preview-cover" : "preview-dead";
+  if (def.anchor && d > 0 && d <= def.anchor.expand) return "preview-zone";
+  if (def.relay && d > 0 && d <= def.relay.radius) return "in-relay";
+  if (def.military && d > 0 && d <= def.military.range) return "in-tower";
+  return "";
 }
 
 function aimAt() {
   if (state.phase !== "place" || !state.sel || state.sel.kind === "locked") return null;
   const type = selectedType(state);
   if (!type || !buildings[type].facing) return null;
-  let x;
-  let y;
-  let facing;
   if (state.sel.kind === "board") {
     const b = selectedBuilding();
     if (!b) return null;
-    x = b.x;
-    y = b.y;
-    facing = b.facing;
-  } else if (hover && canPlace(state, type, hover.x, hover.y)) {
-    x = hover.x;
-    y = hover.y;
-    facing = facingFor(state, type, x, y);
-  } else return null;
-  return { x: x + DIRS[facing][0], y: y + DIRS[facing][1], facing };
+    return { x: b.x + DIRS[b.facing][0], y: b.y + DIRS[b.facing][1], facing: b.facing, link: supplyLink(state, b) };
+  }
+  if (hover && canPlace(state, type, hover.x, hover.y)) {
+    const facing = facingFor(state, type, hover.x, hover.y);
+    return { x: hover.x + DIRS[facing][0], y: hover.y + DIRS[facing][1], facing };
+  }
+  return null;
 }
 
 function pathIndex(x, y) {
@@ -197,79 +174,94 @@ function stockHtml(b) {
     .sort((a, c) => STOCK_ORDER.indexOf(a[0]) - STOCK_ORDER.indexOf(c[0]))
     .slice(0, 3);
   if (!rows.length) return "";
-  return `<span class="stocks">${rows.map(([m, n]) => `<span class="${m}">${esc(materials[m].name)}${n}</span>`).join("")}</span>`;
+  const covered = isCovered(state, b.x, b.y);
+  const tag = covered ? "库存" : "留下";
+  return `<span class="stocks">${rows.map(([m, n]) => `<span class="${m}">${tag}${esc(materials[m].name)}${n}</span>`).join("")}</span>`;
+}
+
+function moveMark(b) {
+  if (!b || buildings[b.type].fixed || state.phase !== "place") return "";
+  if (!b.committed || b.adjusted || b.upgradedToday) return "可改";
+  if (canMove(state, b)) return "可挪";
+  return "锁";
 }
 
 function flags(b) {
-  if (!b || b.type === "core") return "";
+  if (!b || buildings[b.type].fixed) return "";
   const bits = [];
-  const def = buildings[b.type];
-  if (state.phase === "place" && def.node) {
-    if (canMove(state, b)) bits.push(`<span class="flag move">可挪</span>`);
-    else bits.push(`<span class="flag lock">锁</span>`);
-  } else if (state.phase === "place" && !b.committed) bits.push(`<span class="flag move">可改</span>`);
-  if (isOutsideProducer(state, b)) bits.push(`<span class="flag out">外</span>`);
+  const mark = moveMark(b);
+  if (mark === "锁") bits.push(`<span class="flag lock">锁</span>`);
+  else if (mark) bits.push(`<span class="flag move">${mark}</span>`);
+  const link = buildings[b.type].facing ? supplyLink(state, b) : null;
+  if (link && !link.connected) bits.push(`<span class="flag dry">没接上</span>`);
+  if (b.level) bits.push(`<span class="flag lv">已升级</span>`);
   return bits.join("");
 }
 
 function tileHtml(x, y, aim) {
   const b = buildingAt(state, x, y);
   const path = onPath(state, x, y);
-  const core = b?.type === "core";
+  const core = b && buildings[b.type].fixed;
   const classes = ["tile", core ? "core" : path ? "path" : "plain"];
+  if (inBuildZone(state, x, y)) classes.push("zone");
+  else classes.push("offzone");
   if (isCovered(state, x, y)) classes.push("covered");
   if (b && isOutsideProducer(state, b)) classes.push("outofrange");
-  if (state.phase === "place" && b && b.type !== "core") {
-    if (buildings[b.type].node && !canMove(state, b)) classes.push("locked");
-    else if (!b.committed || buildings[b.type].node) classes.push("loose");
+  if (state.phase === "place" && b && !buildings[b.type].fixed) {
+    const mark = moveMark(b);
+    if (mark === "锁") classes.push("locked");
+    else if (mark) classes.push("loose");
   }
-  if (hinted(x, y)) classes.push("hint");
   if (hover && hover.x === x && hover.y === y && state.phase === "place") classes.push("hot");
   if (b && state.sel && state.sel.uid === b.uid && (state.sel.kind === "board" || state.sel.kind === "locked")) classes.push("on");
   const mark = rangeMark(x, y);
   if (mark) classes.push(mark);
-  if (aim && aim.x === x && aim.y === y) classes.push("aim");
+  if (aim && aim.x === x && aim.y === y) classes.push(aim.link && !aim.link.connected ? "aim-bad" : "aim");
+  const selected = selectedBuilding();
+  if (selected && adjacencyLinks(state, selected).some((l) => l.from === b?.uid)) classes.push("linked");
   const idx = pathIndex(x, y);
-  const entry = idx === 0;
   const bits = [];
   if (b) bits.push(`<div class="glyph">${glyph(b.type)}</div>`);
   else if (hover && hover.x === x && hover.y === y && validHere(x, y)) {
     const type = selectedType(state);
     const face = buildings[type].facing ? (state.sel.kind === "board" ? selectedBuilding()?.facing : facingFor(state, type, x, y)) : null;
-    bits.push(`<div class="ghost">${glyph(type)}${face != null ? `<i class="port ${DNAME[face]}"></i>` : ""}</div>`);
+    bits.push(`<div class="ghost">${glyph(type)}${face != null ? `<i class="port ${DNAME[face]}"></i><i class="arrow ${DNAME[face]}"></i>` : ""}</div>`);
   }
   if (b) bits.push(`<span class="bname">${esc(buildings[b.type].name)}</span>`);
-  if (b && buildings[b.type].facing) bits.push(`<i class="port ${DNAME[b.facing]}"></i>`);
+  if (b && buildings[b.type].facing) {
+    bits.push(`<i class="port ${DNAME[b.facing]}"></i>`);
+    bits.push(`<i class="arrow ${DNAME[b.facing]}"></i>`);
+  }
   if (b) bits.push(stockHtml(b));
   if (b) bits.push(flags(b));
   if (core && (state.day > run.openingSafeDays || state.coreHp < run.coreHp)) {
     const low = state.coreHp > 0 && state.coreHp <= Math.ceil(run.coreHp / 3);
-    bits.push(`<span class="hp${low ? " low" : ""}">${state.coreHp}</span>`);
+    bits.push(`<span class="hp${low ? " low" : ""}">生命${state.coreHp}</span>`);
   }
   if (b && buildings[b.type].military && state.phase === "combat") {
-    bits.push(`<span class="shots">${b.disarmed ? "没锭" : `${b.shotsLeft}发`}</span>`);
+    bits.push(`<span class="shots">${b.disarmed ? "没接上" : `射击${b.shotsLeft}`}</span>`);
   }
   if (!b && idx >= 0 && idx < state.map.path.length - 1) {
     const n = state.map.path[idx + 1];
     bits.push(`<i class="chev ${stepDir(n.x - x, n.y - y)}"></i>`);
   }
-  if (entry) bits.push(`<span class="entry">来</span>`);
+  if (idx === 0) bits.push(`<span class="entry">来</span>`);
   for (const e of state.enemies) {
     if (!e.alive || e.x !== x || e.y !== y) continue;
-    bits.push(`<span class="enemy">${e.hp}</span>`);
+    bits.push(`<span class="enemy">${esc(e.name || run.enemyName)} ${e.hp}</span>`);
   }
-  const label = b ? `${buildings[b.type].name} ${buildingText(b.type)}` : path ? "来路" : "空地";
+  const label = b ? buildings[b.type].name : path ? "来路" : inBuildZone(state, x, y) ? "空地" : "建造范围外";
   return `<div class="${classes.join(" ")}" data-x="${x}" data-y="${y}" aria-label="${esc(label)}">${bits.join("")}</div>`;
 }
 
 function overlay(tile, gap) {
-  const step = tile + gap;
+  const stepPx = tile + gap;
   const beams = shots
     .map((s) => {
-      const x1 = s.x * step + tile / 2;
-      const y1 = s.y * step + tile / 2;
-      const x2 = s.tx * step + tile / 2;
-      const y2 = s.ty * step + tile / 2;
+      const x1 = s.x * stepPx + tile / 2;
+      const y1 = s.y * stepPx + tile / 2;
+      const x2 = s.tx * stepPx + tile / 2;
+      const y2 = s.ty * stepPx + tile / 2;
       const len = Math.hypot(x2 - x1, y2 - y1);
       const ang = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
       return `<i class="beam" style="left:${x1}px;top:${y1}px;width:${len}px;transform:rotate(${ang}deg)"></i>`;
@@ -277,8 +269,8 @@ function overlay(tile, gap) {
     .join("");
   const risen = floats
     .map((f) => {
-      const left = f.x * step + tile / 2;
-      const top = f.y * step + 8;
+      const left = f.x * stepPx + tile / 2;
+      const top = f.y * stepPx + 8;
       return `<span class="float ${f.kind}" style="left:${left}px;top:${top}px">${esc(f.text)}</span>`;
     })
     .join("");
@@ -287,17 +279,23 @@ function overlay(tile, gap) {
 }
 
 function statusHtml() {
-  const bits = [esc(strings.days[state.day] || `第${state.day}日`)];
-  if (state.era >= 1 || state.morningMult >= 2) bits.push(`<b>锭势 ×${state.morningMult}</b>`);
-  if (state.era >= 1) bits.push(esc(eras[state.era].name));
-  if ((state.collectedToday.ingot || 0) > 0) bits.push(`收集锭 ${state.collectedToday.ingot}`);
+  const bits = [`第${state.day}天`];
+  if (state.era >= 1 || state.morningMult >= 2) bits.push(`<b>今天 ${state.morningMult} 倍</b>`);
+  if (state.era >= 1) bits.push("新时代");
+  const stock = stockSummary(state);
+  const stockBits = STOCK_ORDER.filter((m) => stock[m]).map((m) => `${materials[m].name} ${stock[m]}`);
+  bits.push(`${strings.stock} ${stockBits.length ? stockBits.join(" ") : "空"}`);
+  const outside = outsideProducers(state).length;
+  if (state.phase === "place" && outside) bits.push(`范围外 ${outside} 处`);
   return bits.join('<i class="dot">·</i>');
 }
 
-function chip(item) {
-  const on = state.sel?.kind === "hand" && state.sel.uid === item.uid;
-  const tag = chipTag(item.type);
-  return `<button type="button" class="chip${on ? " on" : ""}" data-hand="${item.uid}">${glyph(item.type)}<span>${esc(buildings[item.type].name)}</span>${tag ? `<em>${esc(tag)}</em>` : ""}</button>`;
+function chip(type) {
+  const on = state.sel?.kind === "blueprint" && state.sel.type === type;
+  const cost = costText(buildCost(state, type));
+  const quota = anchorQuota(state, type);
+  const extra = quota ? `还能放${quota.left}座` : cost === "不用花库存" ? "不用花" : cost;
+  return `<button type="button" class="chip${on ? " on" : ""}" data-blue="${esc(type)}">${glyph(type)}<span>${esc(buildings[type].name)}</span><em>${esc(extra)}</em></button>`;
 }
 
 function canRotate() {
@@ -305,38 +303,35 @@ function canRotate() {
   return !!(b && buildings[b.type].facing);
 }
 
-function cardBody(id, reason) {
-  if (buildings[id].military && reason) return reason;
-  return buildingText(id);
+function card(id, reason, pickable) {
+  const on = choicePick === id;
+  const body = `<span class="cardglyph">${glyph(id)}</span><span class="cardbody"><strong>${esc(buildings[id].name)}</strong><p>${esc(buildingBrief(id))}</p>${reason ? `<p class="hint">${esc(reason)}</p>` : ""}</span>`;
+  if (!pickable) return `<article class="card">${body}</article>`;
+  return `<button type="button" class="card${on ? " on" : ""}" data-pick="${esc(id)}">${body}</button>`;
 }
 
 function dockHtml() {
   if (state.phase === "choice") {
-    const cards = state.choiceOptions
-      .map((id) => {
-        const on = choicePick === id;
-        return `<button type="button" class="card${on ? " on" : ""}" data-pick="${esc(id)}"><span class="cardglyph">${glyph(id)}</span><span class="cardbody"><strong>${esc(buildings[id].name)}</strong><p>${esc(buildingText(id))}</p></span></button>`;
-      })
-      .join("");
+    const cards = state.choiceOptions.map((id) => card(id, "", true)).join("");
     const name = choicePick ? buildings[choicePick].name : "";
-    return `<div class="cards">${cards}</div><div class="actions"><button type="button" class="act" data-act="choose"${choicePick ? "" : " disabled"}>${esc(strings.adopt)}${name ? esc(name) : ""}</button></div>`;
+    return `<div class="pick"><div class="cards">${cards}</div><div class="actions"><button type="button" class="act" data-act="choose"${choicePick ? "" : " disabled"}>解锁${esc(name)}</button></div></div>`;
   }
   if (state.phase === "offer") {
-    const cards = state.offers
-      .map((o) => {
-        return `<article class="card"><span class="cardglyph">${glyph(o.type)}</span><span class="cardbody"><strong>${esc(buildings[o.type].name)}</strong><p>${esc(cardBody(o.type, o.reason))}</p></span></article>`;
-      })
-      .join("");
-    return `<div class="cards offers">${cards}</div><div class="actions"><button type="button" class="act" data-act="take">${esc(strings.take)}</button></div>`;
+    const cards = state.offers.map((o) => card(o.type, o.reason, true)).join("");
+    const name = choicePick ? buildings[choicePick].name : "";
+    return `<div class="pick"><div class="cards offers">${cards}</div><div class="actions"><button type="button" class="act" data-act="unlock"${choicePick ? "" : " disabled"}>解锁${esc(name)}</button></div></div>`;
   }
   if (state.phase === "win" || state.phase === "lose") {
     return `<div class="actions end"><button type="button" class="act" data-act="again">${esc(strings.again)}</button></div>`;
   }
   if (state.phase === "work" || state.phase === "combat") {
-    return `<div class="actions"><button type="button" class="act quiet${fast ? " on" : ""}" data-act="fast">${esc(fast ? strings.slow : strings.speed)}</button></div>`;
+    return `<div class="actions"><button type="button" class="act quiet${fast ? " on" : ""}" data-act="fast">${esc(fast ? strings.slow : strings.speed)}</button><button type="button" class="act" data-act="skip">${esc(strings.skip)}</button></div>`;
   }
-  const undo = canUndo(state, state.sel?.kind === "board" ? selectedBuilding() : null);
-  return `<div class="placebar"><div class="hand">${state.hand.map(chip).join("")}</div><div class="actions">${undo ? `<button type="button" class="act quiet" data-act="undo">${esc(strings.undo)}</button>` : ""}${canRotate() ? `<button type="button" class="act quiet" data-act="rotate">${esc(strings.rotate)}</button>` : ""}<button type="button" class="act" data-act="start">${esc(strings.start)}</button></div></div>`;
+  const selected = state.sel?.kind === "board" ? selectedBuilding() : null;
+  const undo = canUndo(state, selected);
+  const up = selected && canUpgrade(state, selected);
+  const undoUp = selected && canUndoUpgrade(state, selected);
+  return `<div class="placebar"><div class="hand">${state.blueprints.map(chip).join("")}</div><div class="actions">${undo ? `<button type="button" class="act quiet" data-act="undo">${esc(strings.undo)}</button>` : ""}${undoUp ? `<button type="button" class="act quiet" data-act="undo-up">${esc(strings.undoUpgrade)}</button>` : ""}${up ? `<button type="button" class="act quiet" data-act="upgrade">${esc(strings.upgrade)} ${esc(costText(upgradeCost(state, selected.type)))}</button>` : ""}${canRotate() ? `<button type="button" class="act quiet" data-act="rotate">${esc(strings.rotate)}</button>` : ""}<button type="button" class="act" data-act="start">${esc(strings.start)}</button></div></div>`;
 }
 
 function render() {
@@ -347,11 +342,11 @@ function render() {
     shots = [];
     shaking = false;
   }
-  if (state.phase !== "choice") choicePick = null;
+  if (state.phase !== "choice" && state.phase !== "offer") choicePick = null;
   const invalid = now < invalidUntil;
   const hint = hover && state.phase === "place" && !buildingAt(state, hover.x, hover.y) ? terrainHint(state, hover.x, hover.y) : "";
-  const guide = guideFor(state, { hint, invalid });
-  const m = metrics(!!guide.sub);
+  const guide = guideFor(state, { hint, invalid, pick: choicePick || "" });
+  const m = metrics();
   const aim = aimAt();
   let tiles = "";
   for (let y = 0; y < state.map.h; y++) {
@@ -369,6 +364,13 @@ function render() {
     <div class="stage"><div class="frame"><div class="play${shaking ? " shake" : ""}"><div class="board" style="--tile:${m.tile}px;--gap:${m.gap}px;--w:${state.map.w};--h:${state.map.h}">${tiles}</div>${overlay(m.tile, m.gap)}</div></div></div>
     <div class="dock">${dockHtml()}</div>
   </div>`;
+  const next = measureBoard();
+  if (!fitting && (next.tile !== fitted.tile || next.gap !== fitted.gap)) {
+    fitted = next;
+    fitting = true;
+    render();
+    fitting = false;
+  }
 }
 
 function pushFloats(events, born) {
@@ -378,7 +380,7 @@ function pushFloats(events, born) {
     if (e.type === "produce" && e.amount > 0) {
       const name = materials[e.material]?.name || "";
       floats.push({ x: e.x, y: e.y, text: `+${e.amount}${name}`, kind: e.batch ? "batch" : "produce", born });
-    } else if (e.type === "starve") floats.push({ x: e.x, y: e.y, text: "缺粟", kind: "warn", born });
+    } else if (e.type === "starve") floats.push({ x: e.x, y: e.y, text: "没有粟", kind: "warn", born });
     else if (e.type === "path" || e.type === "core") floats.push({ x: e.x, y: e.y, text: `-${e.amount}`, kind: "hurt", born });
   }
 }
@@ -400,7 +402,7 @@ function tickLoop() {
   }
   render();
   if (state.phase === "work" || state.phase === "combat") {
-    const delay = fast ? 55 : state.phase === "combat" ? 480 : 340;
+    const delay = fast ? 40 : state.phase === "combat" ? 280 : 180;
     timer = setTimeout(tickLoop, delay);
   }
 }
@@ -409,6 +411,13 @@ function onStart() {
   if (state.phase !== "place") return;
   if (!beginWork(state).ok) return;
   tickLoop();
+}
+
+function flashInvalid() {
+  invalidUntil = performance.now() + 1100;
+  clearTimeout(invalidTimer);
+  invalidTimer = setTimeout(render, 1100);
+  render();
 }
 
 function onTile(x, y) {
@@ -422,26 +431,18 @@ function onTile(x, y) {
         render();
         return;
       }
-      if (b && b.type !== "core" && (res.reason === "locked" || res.reason === "invalid")) {
+      if (b && !buildings[b.type].fixed) {
         selectBoard(state, b.uid);
-        if (!b && res.reason === "invalid") {
-          invalidUntil = performance.now() + 1100;
-          clearTimeout(invalidTimer);
-          invalidTimer = setTimeout(render, 1100);
-        }
         render();
         return;
       }
-      if (res.reason === "invalid" && !b) {
-        invalidUntil = performance.now() + 1100;
-        clearTimeout(invalidTimer);
-        invalidTimer = setTimeout(render, 1100);
-        render();
+      if (!b) {
+        flashInvalid();
         return;
       }
     }
   }
-  if (b && b.type !== "core") selectBoard(state, b.uid);
+  if (b && !buildings[b.type].fixed) selectBoard(state, b.uid);
   else clearSelection(state);
   render();
 }
@@ -451,15 +452,26 @@ function onAct(act) {
   else if (act === "undo") {
     undoPlacement(state);
     render();
+  } else if (act === "undo-up") {
+    undoUpgrade(state);
+    render();
+  } else if (act === "upgrade") {
+    const b = selectedBuilding();
+    if (b) upgradeBuilding(state, b.uid);
+    render();
   } else if (act === "rotate") {
     rotateSelection(state);
     render();
   } else if (act === "fast") {
     fast = !fast;
+    sessionStorage.setItem("linfang-fast", fast ? "1" : "0");
     render();
-  } else if (act === "take") {
-    acceptOffers(state);
+  } else if (act === "skip") {
+    stop();
+    resolveUntilDecision(state);
     render();
+  } else if (act === "unlock") {
+    if (choicePick && chooseOffer(state, choicePick).ok) render();
   } else if (act === "choose") {
     if (choicePick && choose(state, choicePick).ok) render();
   } else if (act === "again") boot((state.seed + 1) % 100000);
@@ -473,14 +485,14 @@ app.addEventListener("click", (e) => {
     return;
   }
   const pick = e.target.closest("[data-pick]");
-  if (pick && state.phase === "choice") {
+  if (pick && (state.phase === "choice" || state.phase === "offer")) {
     choicePick = pick.dataset.pick;
     render();
     return;
   }
-  const hand = e.target.closest("[data-hand]");
-  if (hand && state.phase === "place") {
-    selectHand(state, Number(hand.dataset.hand));
+  const blue = e.target.closest("[data-blue]");
+  if (blue && state.phase === "place") {
+    selectBlueprint(state, blue.dataset.blue);
     render();
     return;
   }
@@ -488,13 +500,32 @@ app.addEventListener("click", (e) => {
   if (tile) onTile(Number(tile.dataset.x), Number(tile.dataset.y));
 });
 
+function paintPreview() {
+  const aim = aimAt();
+  for (const el of app.querySelectorAll("[data-x]")) {
+    const x = Number(el.dataset.x);
+    const y = Number(el.dataset.y);
+    el.classList.toggle("hot", !!(hover && hover.x === x && hover.y === y));
+    for (const name of ["preview-cover", "preview-dead", "preview-zone", "in-relay", "in-tower", "aim", "aim-bad"]) el.classList.remove(name);
+    const mark = rangeMark(x, y);
+    if (mark) el.classList.add(mark);
+    if (aim && aim.x === x && aim.y === y) el.classList.add(aim.link && !aim.link.connected ? "aim-bad" : "aim");
+    el.querySelector(".ghost")?.remove();
+    if (hover && hover.x === x && hover.y === y && validHere(x, y) && !buildingAt(state, x, y)) {
+      const type = selectedType(state);
+      const face = buildings[type].facing ? (state.sel.kind === "board" ? selectedBuilding()?.facing : facingFor(state, type, x, y)) : null;
+      el.insertAdjacentHTML("afterbegin", `<div class="ghost">${glyph(type)}${face != null ? `<i class="port ${DNAME[face]}"></i><i class="arrow ${DNAME[face]}"></i>` : ""}</div>`);
+    }
+  }
+}
+
 app.addEventListener("mouseover", (e) => {
   if (!state || state.phase !== "place") return;
   const t = e.target.closest("[data-x]");
   if (!t) {
     if (hover) {
       hover = null;
-      render();
+      paintPreview();
     }
     return;
   }
@@ -502,25 +533,25 @@ app.addEventListener("mouseover", (e) => {
   const y = Number(t.dataset.y);
   if (hover && hover.x === x && hover.y === y) return;
   hover = { x, y };
-  render();
+  paintPreview();
+});
+
+app.addEventListener("pointerdown", (e) => {
+  if (!state || state.phase !== "place" || e.pointerType === "mouse") return;
+  const t = e.target.closest("[data-x]");
+  if (!t) return;
+  hover = { x: Number(t.dataset.x), y: Number(t.dataset.y) };
 });
 
 document.addEventListener("keydown", (e) => {
   if (!state || e.repeat) return;
   if (e.key === "Enter") {
     if (state.phase === "place") onStart();
-    else if (state.phase === "offer") onAct("take");
+    else if (state.phase === "offer" && choicePick) onAct("unlock");
     else if (state.phase === "choice" && choicePick) onAct("choose");
     else if (state.phase === "win" || state.phase === "lose") onAct("again");
   } else if ((e.key === "r" || e.key === "R") && state.phase === "place") onAct("rotate");
   else if ((e.key === "u" || e.key === "U" || e.key === "Backspace") && state.phase === "place") onAct("undo");
-  else if (state.phase === "choice" && "123".includes(e.key)) {
-    const id = state.choiceOptions[Number(e.key) - 1];
-    if (id) {
-      choicePick = id;
-      render();
-    }
-  }
 });
 
 window.addEventListener("resize", () => {

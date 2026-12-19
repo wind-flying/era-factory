@@ -1,8 +1,8 @@
 /**
  * 邻坊的规则。只解释 content.js 里的字段。
- * 资源点、收集范围、纪元挪动和结算锁定都由字段决定。
+ * 不写死材料名。关键材料和胜负数字从 run 读取。
  */
-import { buildings, eras, materials, run } from "../data/content.js";
+import { buildings, eras, materials, offerReason, run } from "../data/content.js";
 
 export const DIRS = [
   [0, -1],
@@ -158,23 +158,56 @@ function blanksOf(map, buildingsOnIt) {
   return tiles;
 }
 
+function keyMaterial() {
+  return run.keyMaterial;
+}
+
+function eraOf(state) {
+  return eras[state.era] || eras[0];
+}
+
+export function buildRadius(state) {
+  return eraOf(state).buildRadius || 1;
+}
+
+export function inBuildZone(state, x, y) {
+  if (x < 0 || y < 0 || x >= state.map.w || y >= state.map.h) return false;
+  const radius = buildRadius(state);
+  if (dist({ x, y }, state.map.core) <= radius) return true;
+  if (state.map.path.some((p) => dist(p, { x, y }) <= radius)) return true;
+  for (const b of state.buildings) {
+    const def = buildings[b.type];
+    if (!def) continue;
+    if (def.collect && dist(b, { x, y }) <= radius) return true;
+    if (def.anchor && dist(b, { x, y }) <= def.anchor.expand) return true;
+  }
+  return false;
+}
+
 function placeStartNodes(state) {
-  const open = blanksOf(state.map, state.buildings);
+  const open = blanksOf(state.map, state.buildings).filter((t) => inBuildZone(state, t.x, t.y));
+  const pool = open.length >= 2 ? open : blanksOf(state.map, state.buildings);
   const gap = run.board.nodeGap;
   let best = null;
-  for (let i = 0; i < open.length; i++) {
-    for (let j = i + 1; j < open.length; j++) {
-      const d = dist(open[i], open[j]);
+  for (let i = 0; i < pool.length; i++) {
+    for (let j = i + 1; j < pool.length; j++) {
+      const d = dist(pool[i], pool[j]);
       if (d < gap) continue;
-      const room = openness(state.map, open[i].x, open[i].y, open[j]) + openness(state.map, open[j].x, open[j].y, open[i]);
+      const room = openness(state.map, pool[i].x, pool[i].y, pool[j]) + openness(state.map, pool[j].x, pool[j].y, pool[i]);
       const score = room * 10 + d;
-      if (!best || score > best.score) best = { a: open[i], b: open[j], score };
+      if (!best || score > best.score) best = { a: pool[i], b: pool[j], score };
     }
   }
-  if (!best && open.length >= 2) best = { a: open[0], b: open[open.length - 1] };
+  if (!best && pool.length >= 2) best = { a: pool[0], b: pool[pool.length - 1] };
   if (!best) return;
   addBuilding(state, run.startNodes[0], best.a.x, best.a.y, 0, { committed: false });
   addBuilding(state, run.startNodes[1], best.b.x, best.b.y, 0, { committed: false });
+}
+
+function unlockList(state, ids) {
+  for (const id of ids || []) {
+    if (!state.blueprints.includes(id)) state.blueprints.push(id);
+  }
 }
 
 export function createRun(seed = 1, opts = {}) {
@@ -187,7 +220,7 @@ export function createRun(seed = 1, opts = {}) {
     era: 0,
     eraUnlockedDay: null,
     buildings: [],
-    hand: [],
+    blueprints: [],
     offers: [],
     choiceOptions: [],
     pendingEraIndex: null,
@@ -207,8 +240,10 @@ export function createRun(seed = 1, opts = {}) {
     ending: null,
     wave: { count: 0, hp: 0 },
     towerShotsFired: 0,
+    upgradeCount: {},
   };
   addBuilding(state, "core", map.core.x, map.core.y, 0, { committed: true });
+  unlockList(state, eras[0].unlock);
   if (opts.layout?.nodes) {
     for (const node of opts.layout.nodes) {
       addBuilding(state, node.type, node.x, node.y, 0, { committed: false });
@@ -216,15 +251,8 @@ export function createRun(seed = 1, opts = {}) {
   } else {
     placeStartNodes(state);
   }
-  for (const type of run.startingHand) addHand(state, type);
-  state.sel = state.hand.length ? { kind: "hand", uid: state.hand[0].uid } : null;
+  state.sel = state.blueprints.length ? { kind: "blueprint", type: state.blueprints[0] } : null;
   return state;
-}
-
-function addHand(state, type) {
-  const item = { uid: state.nextUid++, type };
-  state.hand.push(item);
-  return item;
 }
 
 function addBuilding(state, type, x, y, facing, extra = {}) {
@@ -240,7 +268,11 @@ function addBuilding(state, type, x, y, facing, extra = {}) {
     shotsLeft: 0,
     committed: extra.committed ?? false,
     adjusted: false,
-    fromHand: extra.fromHand ?? false,
+    fromBuild: extra.fromBuild ?? false,
+    paid: extra.paid ? { ...extra.paid } : {},
+    level: extra.level || 0,
+    upgradedToday: 0,
+    upgradePaid: {},
   };
   state.buildings.push(b);
   return b;
@@ -263,12 +295,50 @@ export function canMove(state, building) {
   const def = buildings[building.type];
   if (!def || def.fixed) return false;
   if (!building.committed || building.adjusted) return true;
+  if (def.anchor) return false;
   if (def.node) return def.node.eraTier < state.era;
   return true;
 }
 
 export function canUndo(state, building) {
-  return !!(building && state.phase === "place" && building.fromHand && !building.committed);
+  return !!(building && state.phase === "place" && building.fromBuild && !building.committed);
+}
+
+export function canUndoUpgrade(state, building) {
+  return !!(building && state.phase === "place" && building.upgradedToday > 0);
+}
+
+function copiesOf(state, type) {
+  return state.buildings.filter((b) => b.type === type).length;
+}
+
+export function buildCost(state, type) {
+  const def = buildings[type];
+  if (!def) return {};
+  const built = copiesOf(state, type);
+  const free = def.freeCopies || 0;
+  if (built < free) return {};
+  const paid = built - free;
+  const cost = { ...(def.cost || {}) };
+  for (const [mat, step] of Object.entries(def.costStep || {})) {
+    cost[mat] = (cost[mat] || 0) + step * paid;
+  }
+  return cost;
+}
+
+export function stockOf(state, material) {
+  return totalStock(state, material);
+}
+
+export function canAfford(state, cost) {
+  return Object.entries(cost || {}).every(([mat, n]) => stockOf(state, mat) >= n);
+}
+
+export function anchorQuota(state, type) {
+  const def = buildings[type];
+  if (!def?.anchor) return null;
+  const used = copiesOf(state, type);
+  return { used, quota: def.anchor.quota, left: Math.max(0, def.anchor.quota - used) };
 }
 
 export function canPlace(state, type, x, y, ignoreUid = null) {
@@ -277,16 +347,17 @@ export function canPlace(state, type, x, y, ignoreUid = null) {
   if (x < 0 || y < 0 || x >= state.map.w || y >= state.map.h) return false;
   if (isCoreTile(state, x, y)) return false;
   if (state.buildings.some((b) => b.x === x && b.y === y && b.uid !== ignoreUid)) return false;
+  if (!inBuildZone(state, x, y)) return false;
   const path = onPath(state, x, y);
   if (def.place === "plain") return !path;
   if (def.place === "plain-or-path") return true;
   return false;
 }
 
-export function selectHand(state, uid) {
+export function selectBlueprint(state, type) {
   if (state.phase !== "place") return;
-  if (!state.hand.some((h) => h.uid === uid)) return;
-  state.sel = { kind: "hand", uid };
+  if (!state.blueprints.includes(type)) return;
+  state.sel = { kind: "blueprint", type };
 }
 
 export function selectBoard(state, uid) {
@@ -307,7 +378,7 @@ export function clearSelection(state) {
 
 export function selectedType(state) {
   if (!state.sel || state.sel.kind === "locked") return null;
-  if (state.sel.kind === "hand") return state.hand.find((h) => h.uid === state.sel.uid)?.type || null;
+  if (state.sel.kind === "blueprint") return state.sel.type;
   return state.buildings.find((b) => b.uid === state.sel.uid)?.type || null;
 }
 
@@ -340,16 +411,55 @@ export function facingFor(state, type, x, y) {
   return bestF;
 }
 
+function collectorOf(state) {
+  return state.buildings.find((b) => buildings[b.type].collect) || null;
+}
+
+function spendStock(state, cost) {
+  if (!canAfford(state, cost)) return false;
+  const zones = coverageZones(state);
+  for (const [mat, needStart] of Object.entries(cost || {})) {
+    let left = needStart;
+    const holders = state.buildings
+      .filter((b) => nearestZone(zones, b.x, b.y) && (b.buffer[mat] || 0) > 0)
+      .sort((a, b) => Number(!!buildings[b.type].collect) - Number(!!buildings[a.type].collect));
+    for (const b of holders) {
+      const take = Math.min(left, b.buffer[mat] || 0);
+      b.buffer[mat] -= take;
+      if (b.buffer[mat] <= 0) delete b.buffer[mat];
+      left -= take;
+      if (left <= 0) break;
+    }
+    if (left > 0) return false;
+  }
+  return true;
+}
+
+function refundStock(state, cost) {
+  const dest = collectorOf(state);
+  if (!dest) return;
+  for (const [mat, n] of Object.entries(cost || {})) {
+    if (!n) continue;
+    dest.buffer[mat] = (dest.buffer[mat] || 0) + n;
+  }
+}
+
 export function tryPlace(state, x, y) {
   if (state.phase !== "place" || !state.sel || state.sel.kind === "locked") return { ok: false, reason: "noselection" };
-  if (state.sel.kind === "hand") {
-    const item = state.hand.find((h) => h.uid === state.sel.uid);
-    if (!item) return { ok: false, reason: "noselection" };
-    if (!canPlace(state, item.type, x, y)) return { ok: false, reason: "invalid" };
-    const facing = buildings[item.type].facing ? facingFor(state, item.type, x, y) : 0;
-    const b = addBuilding(state, item.type, x, y, facing, { committed: false, fromHand: true });
-    state.hand = state.hand.filter((h) => h.uid !== item.uid);
-    state.sel = buildings[item.type].facing ? { kind: "board", uid: b.uid } : nextHandSel(state);
+  if (state.sel.kind === "blueprint") {
+    const type = state.sel.type;
+    const def = buildings[type];
+    if (!def || !state.blueprints.includes(type)) return { ok: false, reason: "noselection" };
+    if ((def.era || 0) > state.era) return { ok: false, reason: "era" };
+    const quota = anchorQuota(state, type);
+    if (quota && quota.left <= 0) return { ok: false, reason: "quota" };
+    if (!canPlace(state, type, x, y)) return { ok: false, reason: "invalid" };
+    const cost = buildCost(state, type);
+    if (!canAfford(state, cost)) return { ok: false, reason: "cost" };
+    if (!spendStock(state, cost)) return { ok: false, reason: "cost" };
+    const facing = def.facing ? facingFor(state, type, x, y) : 0;
+    const b = addBuilding(state, type, x, y, facing, { committed: false, fromBuild: true, paid: cost });
+    state.sel = def.facing ? { kind: "board", uid: b.uid } : { kind: "blueprint", type };
     return { ok: true, uid: b.uid };
   }
   const b = state.buildings.find((item) => item.uid === state.sel.uid);
@@ -368,13 +478,56 @@ export function undoPlacement(state) {
   const b = state.buildings.find((item) => item.uid === state.sel.uid);
   if (!canUndo(state, b)) return { ok: false };
   state.buildings = state.buildings.filter((item) => item.uid !== b.uid);
-  const item = addHand(state, b.type);
-  state.sel = { kind: "hand", uid: item.uid };
+  refundStock(state, b.paid);
+  state.sel = { kind: "blueprint", type: b.type };
   return { ok: true };
 }
 
-function nextHandSel(state) {
-  return state.hand.length ? { kind: "hand", uid: state.hand[0].uid } : null;
+export function upgradeCost(state, type) {
+  const mat = eraOf(state).upgradeMaterial;
+  if (!mat) return null;
+  const n = state.upgradeCount[type] || 0;
+  const amount = (run.upgradeCost?.base || 1) + n * (run.upgradeCost?.step || 1);
+  return { [mat]: amount };
+}
+
+export function canUpgrade(state, building) {
+  if (!building || state.phase !== "place") return false;
+  const def = buildings[building.type];
+  const mat = eraOf(state).upgradeMaterial;
+  if (!def?.upgrade || !mat) return false;
+  if ((def.era || 0) >= state.era) return false;
+  if (!(state.producedTotal[mat] > 0)) return false;
+  return canAfford(state, upgradeCost(state, building.type));
+}
+
+export function upgradeBuilding(state, uid) {
+  const b = state.buildings.find((item) => item.uid === uid);
+  if (!canUpgrade(state, b)) return { ok: false, reason: "upgrade" };
+  const cost = upgradeCost(state, b.type);
+  if (!spendStock(state, cost)) return { ok: false, reason: "cost" };
+  b.level += 1;
+  b.upgradedToday += 1;
+  for (const [mat, n] of Object.entries(cost)) b.upgradePaid[mat] = (b.upgradePaid[mat] || 0) + n;
+  state.upgradeCount[b.type] = (state.upgradeCount[b.type] || 0) + 1;
+  state.sel = { kind: "board", uid: b.uid };
+  return { ok: true, level: b.level };
+}
+
+export function undoUpgrade(state) {
+  if (state.phase !== "place") return { ok: false };
+  const uid = state.sel?.uid;
+  const b = state.buildings.find((item) => item.uid === uid);
+  if (!canUndoUpgrade(state, b)) return { ok: false };
+  b.level -= 1;
+  b.upgradedToday -= 1;
+  state.upgradeCount[b.type] = Math.max(0, (state.upgradeCount[b.type] || 0) - 1);
+  const mat = eraOf(state).upgradeMaterial;
+  const unit = (run.upgradeCost?.base || 1) + (state.upgradeCount[b.type] || 0) * (run.upgradeCost?.step || 1);
+  const refund = { [mat]: unit };
+  b.upgradePaid[mat] = Math.max(0, (b.upgradePaid[mat] || 0) - unit);
+  refundStock(state, refund);
+  return { ok: true };
 }
 
 export function rotateSelection(state) {
@@ -390,6 +543,8 @@ export function beginWork(state) {
   for (const b of state.buildings) {
     b.committed = true;
     b.adjusted = false;
+    b.upgradedToday = 0;
+    b.upgradePaid = {};
   }
   state.phase = "work";
   state.tick = 0;
@@ -435,6 +590,46 @@ function directOuts(def) {
   return null;
 }
 
+function levelAdd(def, b) {
+  if (!def.upgrade || def.upgrade.field === "damage") return 0;
+  return (b.level || 0) * (def.upgrade.add || 1);
+}
+
+export function adjacencyLinks(state, building) {
+  if (!building) return [];
+  const links = [];
+  for (const other of state.buildings) {
+    if (other.uid === building.uid) continue;
+    if (dist(other, building) !== 1) continue;
+    const buff = buildings[other.type].buff;
+    if (!buff) continue;
+    if (buff.other && other.type === building.type) continue;
+    links.push({ from: other.uid, to: building.uid, type: other.type });
+  }
+  return links;
+}
+
+export function adjacencyBonus(state, building) {
+  const groups = new Map();
+  for (const other of state.buildings) {
+    if (other.uid === building.uid || dist(other, building) !== 1) continue;
+    const buff = buildings[other.type].buff;
+    if (!buff) continue;
+    if (buff.other && other.type === building.type) continue;
+    const list = groups.get(other.type) || [];
+    list.push(buff.amount || 0);
+    groups.set(other.type, list);
+  }
+  let add = 0;
+  for (const amounts of groups.values()) {
+    amounts.sort((a, b) => b - a);
+    amounts.forEach((amount, index) => {
+      add += Math.floor(amount / (index + 1));
+    });
+  }
+  return add;
+}
+
 export function runOneTick(state) {
   const events = [];
   const list = [...state.buildings].sort((a, b) => workOrder(a) - workOrder(b) || a.uid - b.uid);
@@ -442,9 +637,11 @@ export function runOneTick(state) {
     const def = buildings[b.type];
     const outs = directOuts(def);
     if (outs) {
+      const bonus = adjacencyBonus(state, b);
       for (const o of outs) {
-        gain(state, b, o.material, o.amount);
-        events.push({ type: "produce", x: b.x, y: b.y, uid: b.uid, material: o.material, amount: o.amount });
+        const amount = o.amount + levelAdd(def, b) + bonus;
+        gain(state, b, o.material, amount);
+        events.push({ type: "produce", x: b.x, y: b.y, uid: b.uid, material: o.material, amount });
       }
       continue;
     }
@@ -459,6 +656,17 @@ function gain(state, b, material, amount, count = true) {
   if (!count) return;
   state.producedToday[material] = (state.producedToday[material] || 0) + amount;
   state.producedTotal[material] = (state.producedTotal[material] || 0) + amount;
+}
+
+function besideUpgraded(state, building, spec) {
+  if (!spec) return 0;
+  for (const other of state.buildings) {
+    if (other.uid === building.uid || dist(other, building) !== 1) continue;
+    if ((other.level || 0) < 1) continue;
+    const tags = buildings[other.type].tags || [];
+    if (tags.includes(spec.tag)) return spec.add || 0;
+  }
+  return 0;
 }
 
 function runRecipe(state, b, def) {
@@ -480,7 +688,7 @@ function runRecipe(state, b, def) {
     }
   }
 
-  const M = recipe.scale === "ingot" ? Math.min(state.morningMult, recipe.multCap ?? Infinity) : 1;
+  const M = recipe.scale === "stock" ? Math.min(state.morningMult, recipe.multCap ?? Infinity) : 1;
   let consume = recipe.primary.consume;
   let batching = false;
   const batch = recipe.batch;
@@ -517,7 +725,8 @@ function runRecipe(state, b, def) {
   const inputBonus = (recipe.inputBonus?.[primary.mat] || 0) * M;
   const scaled = recipe.pace === "surge" && !batching ? 1 : M;
   const batchBonus = batching ? batch.bonus * M : 0;
-  const amount = Math.floor(recipe.output.base * scaled + inputBonus + catalystBonus + aura + batchBonus);
+  const extra = adjacencyBonus(state, b) + levelAdd(def, b) + besideUpgraded(state, b, recipe.besideUpgraded);
+  const amount = Math.floor(recipe.output.base * scaled + inputBonus + catalystBonus + aura + batchBonus + extra);
   if (amount > 0) gain(state, b, recipe.output.material, amount, recipe.counts !== false);
   return [{ type: "produce", x: b.x, y: b.y, uid: b.uid, material: recipe.output.material, amount, batch: batching, mult: M }];
 }
@@ -597,6 +806,38 @@ function pullFrom(src, amount) {
   src.have -= amount;
 }
 
+export function supplyLink(state, building) {
+  if (!building) return null;
+  const def = buildings[building.type];
+  const spec = def.military
+    ? { port: def.military.port, materials: [def.military.ammo], amount: 1 }
+    : def.recipe
+      ? { port: def.recipe.primary.port, materials: def.recipe.primary.materials, amount: 1, reach: def.recipe.primary.reach }
+      : null;
+  if (!spec) return null;
+  const dir = DIRS[building.facing] || [0, 0];
+  const tx = building.x + dir[0];
+  const ty = building.y + dir[1];
+  const source = findSource(state, building, spec);
+  const facingTile = buildingAt(state, tx, ty);
+  const facingHas = !!(facingTile && spec.materials.some((m) => (facingTile.buffer[m] || 0) > 0 || produces(facingTile, m)));
+  const connected = !!source || (((!spec.reach || spec.reach <= 1) && facingHas));
+  return {
+    x: tx,
+    y: ty,
+    connected,
+    material: spec.materials[0],
+    facingHas,
+  };
+}
+
+function produces(building, material) {
+  const def = buildings[building.type];
+  const outs = def.node?.outs || def.produce?.outs || [];
+  if (outs.some((o) => o.material === material)) return true;
+  return def.recipe?.output?.material === material;
+}
+
 export function coverageZones(state) {
   const sources = [];
   const links = [];
@@ -641,6 +882,10 @@ export function isOutsideProducer(state, building) {
   return !isCovered(state, building.x, building.y);
 }
 
+export function outsideProducers(state) {
+  return state.buildings.filter((b) => isOutsideProducer(state, b));
+}
+
 function sweep(state) {
   const zones = coverageZones(state);
   if (!zones.length) return;
@@ -668,15 +913,24 @@ export function totalStock(state, material) {
   return n;
 }
 
+export function stockSummary(state) {
+  const out = {};
+  for (const id of Object.keys(materials)) {
+    const n = totalStock(state, id);
+    if (n > 0) out[id] = n;
+  }
+  return out;
+}
+
 export function multFromStock(state, stock) {
-  const economy = eras[state.era].economy;
+  const economy = eraOf(state).economy;
   const steps = Math.floor((stock || 0) / economy.stockStep);
   return Math.max(1, Math.min(economy.multCap, (economy.multAdd || 0) + 1 + steps));
 }
 
 function hasCap(state, name) {
   if (!name) return true;
-  return (eras[state.era].capabilities || []).includes(name);
+  return (eraOf(state).capabilities || []).includes(name);
 }
 
 function finishWork(state) {
@@ -695,11 +949,18 @@ function finishWork(state) {
 
 export function wavePlan(state) {
   if (state.day <= run.openingSafeDays) return { count: 0, hp: 0, dev: 0 };
-  const today = state.producedToday.ingot || 0;
+  const today = state.producedToday[keyMaterial()] || 0;
   const band =
     run.waves.find((row) => (row.minDay == null || state.day >= row.minDay) && today >= (row.minToday ?? 0)) ||
     run.waves[run.waves.length - 1];
   return { count: band.count, hp: band.hp, dev: today };
+}
+
+function towerDamage(b) {
+  const def = buildings[b.type];
+  const base = def.military?.damage || 0;
+  if (def.upgrade?.field === "damage") return base + (b.level || 0) * (def.upgrade.add || 0);
+  return base;
 }
 
 function armTowers(state) {
@@ -733,6 +994,7 @@ function spawn(state, plan) {
       alive: true,
       x: -1,
       y: -1,
+      name: run.enemyName,
     });
   }
 }
@@ -770,10 +1032,10 @@ function stepCombat(state) {
     if (!mil || !tower.armed || tower.shotsLeft <= 0) continue;
     const target = closestEnemy(state, tower, mil.range);
     if (!target) continue;
-    target.hp -= mil.damage;
+    target.hp -= towerDamage(tower);
     tower.shotsLeft -= 1;
     state.towerShotsFired += 1;
-    events.push({ type: "shot", x: tower.x, y: tower.y, tx: target.x, ty: target.y, amount: mil.damage, enemy: target.id });
+    events.push({ type: "shot", x: tower.x, y: tower.y, tx: target.x, ty: target.y, amount: towerDamage(tower), enemy: target.id });
     if (target.hp <= 0) {
       target.alive = false;
       events.push({ type: "dead", x: target.x, y: target.y, enemy: target.id });
@@ -804,10 +1066,9 @@ function finishCombat(state) {
   state.note = computeNote(state);
   if (state.coreHp <= 0) {
     state.coreHp = 0;
-    return end(state, "lose", state.morningMult < 4 ? "coreLow" : "core");
+    return end(state, "lose", state.morningMult < run.readyMult ? "coreLow" : "core");
   }
-  if ((state.collectedToday.ingot || 0) >= run.winIngot) return end(state, "win", "win");
-  if (state.day >= run.maxDays) return end(state, "lose", "season");
+  if ((state.collectedToday[keyMaterial()] || 0) >= run.winAmount) return end(state, "win", "win");
   const nxt = eras[state.era + 1];
   if (nxt?.trigger && (state.producedTotal[nxt.trigger.material] || 0) >= nxt.trigger.amount) {
     state.pendingEraIndex = state.era + 1;
@@ -827,8 +1088,8 @@ function end(state, kind, reason) {
 function computeNote(state) {
   if (state.buildings.some((b) => buildings[b.type].military && b.disarmed)) return "towerDry";
   if (state.starvedToday > 0) return "starved";
-  const furnaces = state.buildings.some((b) => buildings[b.type].recipe?.output?.material === "ingot");
-  if (furnaces && !(state.producedToday.ingot > 0)) return "noIngot";
+  const furnaces = state.buildings.some((b) => buildings[b.type].recipe?.output?.material === keyMaterial());
+  if (furnaces && !(state.producedToday[keyMaterial()] > 0)) return "noIngot";
   if (state.justEra) return "eraUp";
   return null;
 }
@@ -836,7 +1097,9 @@ function computeNote(state) {
 function spawnListed(state, types) {
   for (const type of types || []) {
     if (state.buildings.some((b) => b.type === type)) continue;
-    const tiles = blanksOf(state.map, state.buildings);
+    const open = blanksOf(state.map, state.buildings);
+    const inside = open.filter((t) => inBuildZone(state, t.x, t.y));
+    const tiles = inside.length ? inside : open;
     if (!tiles.length) continue;
     const i = Math.abs((state.seed + state.day * 17 + type.charCodeAt(0) * 13) % tiles.length);
     const spot = tiles[i];
@@ -844,18 +1107,29 @@ function spawnListed(state, types) {
   }
 }
 
-export function choose(state, typeId) {
-  if (state.phase !== "choice") return { ok: false };
-  if (!state.choiceOptions.includes(typeId)) return { ok: false };
+function advanceEra(state) {
   state.era = state.pendingEraIndex;
   state.eraUnlockedDay = state.day;
   state.justEra = true;
-  addHand(state, typeId);
+  unlockList(state, eras[state.era].unlock);
   spawnListed(state, run.eraSpawns[state.era]);
+  state.morningMult = multFromStock(state, totalStock(state, keyMaterial()));
+}
+
+export function choose(state, typeId) {
+  if (state.phase !== "choice") return { ok: false };
+  if (!state.choiceOptions.includes(typeId)) return { ok: false };
+  advanceEra(state);
+  unlockList(state, [typeId]);
   state.choiceOptions = [];
-  state.morningMult = multFromStock(state, totalStock(state, "ingot"));
+  state.pendingEraIndex = null;
   openOffers(state);
   return { ok: true };
+}
+
+function historicallyReady(state, def) {
+  const need = def.offer?.requires || [];
+  return need.every((mat) => (state.producedTotal[mat] || 0) > 0);
 }
 
 function openOffers(state) {
@@ -866,9 +1140,10 @@ function openOffers(state) {
   } else beginNextMorning(state);
 }
 
-export function acceptOffers(state) {
+export function chooseOffer(state, typeId) {
   if (state.phase !== "offer") return { ok: false };
-  for (const o of state.offers) addHand(state, o.type);
+  if (!state.offers.some((o) => o.type === typeId)) return { ok: false };
+  unlockList(state, [typeId]);
   state.offers = [];
   beginNextMorning(state);
   return { ok: true };
@@ -881,42 +1156,11 @@ function beginNextMorning(state) {
   state.starvedToday = 0;
   state.tick = 0;
   state.enemies = [];
-  state.morningStock = totalStock(state, "ingot");
+  state.morningStock = totalStock(state, keyMaterial());
   state.morningMult = multFromStock(state, state.morningStock);
   state.phase = "place";
-  selectMorning(state);
-}
-
-function selectMorning(state) {
-  if (!state.hand.length) {
-    state.sel = null;
-    return;
-  }
-  const placed = (type) => state.buildings.some((b) => b.type === type);
-  const hut = state.hand.find((h) => buildings[h.type].collect && !placed(h.type));
-  if (hut) {
-    state.sel = { kind: "hand", uid: hut.uid };
-    return;
-  }
-  const tower = state.hand.find((h) => buildings[h.type].military && !placed(h.type));
-  if (tower && state.morningMult >= (buildings[tower.type].offer?.scaleAt ?? 4)) {
-    state.sel = { kind: "hand", uid: tower.uid };
-    return;
-  }
-  const workshop = state.hand.find((h) => buildings[h.type].recipe && !placed(h.type));
-  if (workshop) {
-    state.sel = { kind: "hand", uid: workshop.uid };
-    return;
-  }
-  state.sel = { kind: "hand", uid: state.hand[0].uid };
-}
-
-function countOf(state, type) {
-  return (
-    state.buildings.filter((b) => b.type === type).length +
-    state.hand.filter((h) => h.type === type).length +
-    state.offers.filter((o) => o.type === type).length
-  );
+  if (state.blueprints.length) state.sel = { kind: "blueprint", type: state.blueprints[0] };
+  else state.sel = null;
 }
 
 function makeReport(state) {
@@ -927,12 +1171,8 @@ function makeReport(state) {
     variety,
     isolated: countIsolated(state),
     starved: state.starvedToday,
-    uncovered: countUncovered(state),
+    uncovered: outsideProducers(state).length,
   };
-}
-
-function countUncovered(state) {
-  return state.buildings.filter((b) => isOutsideProducer(state, b)).length;
 }
 
 function countIsolated(state) {
@@ -942,7 +1182,7 @@ function countIsolated(state) {
     const outs = buildings[node.type].node?.outs;
     if (!outs) continue;
     const linked = workshops.some((w) => {
-      const wants = w && buildings[w.type].recipe.primary.materials;
+      const wants = buildings[w.type].recipe.primary.materials;
       if (!outs.some((o) => wants.includes(o.material))) return false;
       return portOk(state, w, node, "front") || portOk(state, w, node, "side") || portOk(state, w, node, "any");
     });
@@ -953,19 +1193,19 @@ function countIsolated(state) {
 
 export function scoreOffer(state, def, report = makeReport(state)) {
   if (!def.offer) return -1;
-  if ((def.minEra || 0) > state.era) return -1;
-  if (countOf(state, def.id) >= (def.maxCount ?? 99)) return -1;
+  if (state.blueprints.includes(def.id)) return -1;
+  if ((def.era || 0) > state.era) return -1;
+  if (!historicallyReady(state, def)) return -1;
   if (def.offer.needsPlaced && !state.buildings.some((b) => b.type === def.offer.needsPlaced)) return -1;
   if (def.tags?.includes("era-choice") && state.eraUnlockedDay != null && state.day === state.eraUnlockedDay) return -1;
-  let s = 0;
+  let s = 1;
   for (const [m, qty] of Object.entries(report.produced)) s += qty * (def.offer.affinity?.[m] || 0);
   s += (report.variety || 0) * (def.offer.variety || 0);
   s += (report.isolated || 0) * (def.offer.isolatedWeight || 0);
   s += (report.starved || 0) * (def.offer.starvedWeight || 0);
   s += (report.uncovered || 0) * (def.offer.uncoveredWeight || 0);
   if (def.offer.scaleWith === "lowStock" && state.morningMult <= 1) s += def.offer.scaleWeight || 0;
-  if (def.offer.scaleWith === "highStock" && state.morningMult >= (def.offer.scaleAt || 4)) s += def.offer.scaleWeight || 0;
-  if (s < (def.offer.minScore ?? 1)) return -1;
+  if (def.offer.scaleWith === "highStock" && state.morningMult >= (def.offer.scaleAt || run.readyMult)) s += def.offer.scaleWeight || 0;
   return s;
 }
 
@@ -976,55 +1216,18 @@ function rollOffers(state) {
     .filter((x) => x.score >= 0)
     .sort((a, b) => b.score - a.score || a.def.id.localeCompare(b.def.id))
     .slice(0, run.offerCount)
-    .map((x) => ({ type: x.def.id, reason: fillReason(x.def, state, report), score: x.score }));
+    .map((x) => ({
+      type: x.def.id,
+      reason: offerReason(x.def.offer?.requires),
+      score: x.score,
+    }));
 }
 
 function rollChoices(state, era) {
-  const pool = era.choices.filter((id) => countOf(state, id) < (buildings[id].maxCount ?? 1));
+  const pool = (era.choices || []).filter((id) => !state.blueprints.includes(id));
   const n = era.choiceCount ?? pool.length;
   if (pool.length <= n) return pool;
-  const report = makeReport(state);
-  return pool
-    .map((id) => ({ id, score: rawAffinity(buildings[id], report) }))
-    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
-    .slice(0, n)
-    .map((x) => x.id);
-}
-
-function rawAffinity(def, report) {
-  let s = 0;
-  for (const [m, qty] of Object.entries(report.produced)) s += qty * (def.offer?.affinity?.[m] || 0);
-  return s;
-}
-
-function fillReason(def, state, report) {
-  const ctx = {
-    mult: state.morningMult,
-    isolated: report.isolated,
-    starved: report.starved,
-    variety: report.variety,
-    uncovered: report.uncovered,
-    stock: totalStock(state, "ingot"),
-  };
-  for (const line of def.offer?.reasons || []) {
-    if (matchIf(line.if, ctx)) {
-      return line.text.replaceAll("{mult}", String(ctx.mult)).replaceAll("{stock}", String(ctx.stock));
-    }
-  }
-  return "";
-}
-
-function matchIf(cond, ctx) {
-  if (!cond || cond === "always") return true;
-  const m = /^(\w+)(<=|>=|<|>|==)(-?\d+)$/.exec(cond);
-  if (!m) return false;
-  const v = ctx[m[1]];
-  const n = Number(m[3]);
-  if (m[2] === "<") return v < n;
-  if (m[2] === "<=") return v <= n;
-  if (m[2] === ">") return v > n;
-  if (m[2] === ">=") return v >= n;
-  return v === n;
+  return pool.slice(0, n);
 }
 
 export function describe(state) {
@@ -1033,14 +1236,15 @@ export function describe(state) {
     let line = "";
     for (let x = 0; x < state.map.w; x++) {
       const b = buildingAt(state, x, y);
-      if (b) line += b.type === "core" ? "C" : b.type[0];
+      if (b) line += buildings[b.type].fixed ? "C" : b.type[0];
       else if (onPath(state, x, y)) line += "·";
+      else if (!inBuildZone(state, x, y)) line += " ";
       else line += ".";
     }
     lines.push(line);
   }
   const buf = state.buildings
-    .filter((b) => b.type !== "core")
+    .filter((b) => !buildings[b.type].fixed)
     .map((b) => {
       const stocks = Object.entries(b.buffer)
         .map(([m, n]) => materials[m].name + n)
@@ -1053,11 +1257,14 @@ export function describe(state) {
   return lines.join("\n");
 }
 
-export function handTypes(state) {
-  return state.hand.map((h) => h.type);
-}
-
 export function spawnNode(state, type) {
   spawnListed(state, [type]);
   return state.buildings.find((b) => b.type === type) || null;
+}
+
+export function grantStock(state, material, amount) {
+  const dest = collectorOf(state);
+  if (!dest || amount <= 0) return false;
+  dest.buffer[material] = (dest.buffer[material] || 0) + amount;
+  return true;
 }

@@ -70,6 +70,23 @@ const glyphs = {
     <rect x="10" y="10" width="12" height="16" fill="#7c838a"/>
     <rect x="14" y="14" width="4" height="5" fill="#1c2126"/>
   `),
+  stake: svg(`
+    <rect x="14" y="6" width="4" height="20" fill="#8d6a3a"/>
+    <rect x="8" y="10" width="16" height="4" fill="#c4a46a"/>
+  `),
+  post: svg(`
+    <rect x="12" y="4" width="8" height="22" fill="#6e675e"/>
+    <rect x="8" y="8" width="16" height="5" fill="#b7aea2"/>
+  `),
+  shed: svg(`
+    <polygon points="4,16 16,7 28,16" fill="#6a8f4e"/>
+    <rect x="7" y="16" width="18" height="10" fill="#d7c39a"/>
+  `),
+  join: svg(`
+    <rect x="5" y="14" width="10" height="12" fill="#a3543c"/>
+    <rect x="17" y="10" width="10" height="16" fill="#3a3634"/>
+    <rect x="13" y="18" width="6" height="4" fill="#e2b34d"/>
+  `),
 };
 
 export function glyph(id) {

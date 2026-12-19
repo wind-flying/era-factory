@@ -1,17 +1,15 @@
 import { buildings } from "../src/data/content.js";
 import {
-  acceptOffers,
   beginWork,
   buildingAt,
   canPlace,
   choose,
+  chooseOffer,
   createRun,
   describe,
-  handTypes,
-  onPath,
   resolveUntilDecision,
   rotateSelection,
-  selectHand,
+  selectBlueprint,
   totalStock,
   tryPlace,
 } from "../src/sim/engine.js";
@@ -20,62 +18,30 @@ export const pocket = {
   w: 8,
   h: 7,
   path: [
-    { x: 0, y: 6 },
-    { x: 1, y: 6 },
-    { x: 2, y: 6 },
-    { x: 3, y: 6 },
-    { x: 3, y: 5 },
+    { x: 0, y: 5 },
+    { x: 1, y: 5 },
+    { x: 2, y: 5 },
+    { x: 2, y: 4 },
     { x: 3, y: 4 },
     { x: 4, y: 4 },
     { x: 5, y: 4 },
     { x: 6, y: 4 },
     { x: 7, y: 4 },
-    { x: 7, y: 5 },
-    { x: 7, y: 6 },
   ],
   nodes: [
-    { type: "wood", x: 0, y: 0 },
-    { type: "stone", x: 5, y: 2 },
+    { type: "wood", x: 0, y: 4 },
+    { type: "stone", x: 5, y: 3 },
   ],
 };
 
-function findBlank(state) {
-  for (let y = 0; y < state.map.h; y++) {
-    for (let x = 0; x < state.map.w; x++) {
-      if (canPlace(state, "kiln", x, y)) return { x, y };
-    }
-  }
-  return null;
-}
-
-function ensureAt(state, type, x, y) {
-  const b = state.buildings.find((item) => item.type === type);
-  if (!b || (b.x === x && b.y === y)) return;
-  const occ = buildingAt(state, x, y);
-  if (occ && occ.uid !== b.uid) {
-    const temp = findBlank(state);
-    if (!temp) throw new Error(`没有空地挪开 ${occ.type}`);
-    state.sel = { kind: "board", uid: occ.uid };
-    const moved = tryPlace(state, temp.x, temp.y);
-    if (!moved.ok) throw new Error(`腾不开 ${occ.type}：${moved.reason}`);
-  }
-  state.sel = { kind: "board", uid: b.uid };
-  const result = tryPlace(state, x, y);
-  if (!result.ok) throw new Error(`挪不动 ${type} ${b.x},${b.y} → ${x},${y}：${result.reason}`);
-}
-
-function placeFromHand(state, type, x, y) {
+function build(state, type, x, y) {
   if (state.buildings.some((b) => b.type === type && b.x === x && b.y === y)) return;
-  const onBoard = state.buildings.find((b) => b.type === type);
-  if (onBoard) {
-    ensureAt(state, type, x, y);
-    return;
-  }
-  const hand = state.hand.find((h) => h.type === type);
-  if (!hand) return;
-  selectHand(state, hand.uid);
+  if (!state.blueprints.includes(type)) return;
+  selectBlueprint(state, type);
   const result = tryPlace(state, x, y);
-  if (!result.ok) throw new Error(`放不下 ${type} @ ${x},${y}：${result.reason} 路${onPath(state, x, y) ? "上" : "外"}`);
+  if (!result.ok && result.reason !== "cost") {
+    throw new Error(`放不下 ${type} @ ${x},${y}：${result.reason}`);
+  }
 }
 
 function face(state, type, dir) {
@@ -89,80 +55,75 @@ function face(state, type, dir) {
   }
 }
 
-function layProduction(state, hedgeOnPath) {
-  placeFromHand(state, "hut", 6, 3);
-  placeFromHand(state, "hedge", hedgeOnPath ? 5 : 4, hedgeOnPath ? 4 : 3);
-  placeFromHand(state, "kiln", 5, 3);
-  face(state, "kiln", 0);
-  if (state.buildings.some((b) => b.type === "ore")) ensureAt(state, "ore", 5, 6);
-  if (state.buildings.some((b) => b.type === "coal")) ensureAt(state, "coal", 0, 1);
-  if (hedgeOnPath) {
-    placeFromHand(state, "blast", 5, 5);
+function lay(state, defend) {
+  build(state, "hut", 1, 4);
+  build(state, "hedge", defend ? 6 : 3, defend ? 4 : 3);
+  const stone = state.buildings.find((b) => b.type === "stone");
+  if (stone && (stone.x !== 5 || stone.y !== 3) && canPlace(state, "stone", 5, 3, stone.uid)) {
+    state.sel = { kind: "board", uid: stone.uid };
+    tryPlace(state, 5, 3);
+  }
+  if (state.blueprints.includes("kiln")) {
+    build(state, "kiln", 5, 4);
+    face(state, "kiln", 0);
+  }
+  if (state.blueprints.includes("blast")) {
+    build(state, "blast", 5, 5);
     face(state, "blast", 2);
   }
 }
 
 export function patient(state) {
-  layProduction(state, true);
-  if (state.morningMult >= 4) {
-    placeFromHand(state, "tower", 6, 4);
-    face(state, "tower", 0);
+  lay(state, true);
+  if (state.blueprints.includes("tower") && state.morningMult >= 4) {
+    build(state, "tower", 6, 3);
+    face(state, "tower", 2);
   }
 }
 patient.choose = () => "blast";
+patient.offer = (state) => (state.offers.some((o) => o.type === "kiln") ? "kiln" : state.offers.some((o) => o.type === "tower") ? "tower" : state.offers[0].type);
 patient.label = "先囤再塔";
 
 export function rush(state) {
-  layProduction(state, true);
-  if (state.hand.some((h) => h.type === "tower")) {
-    placeFromHand(state, "tower", 6, 4);
-    face(state, "tower", 0);
+  lay(state, true);
+  if (state.blueprints.includes("tower")) {
+    build(state, "tower", 6, 3);
+    face(state, "tower", 2);
   }
 }
 rush.choose = () => "blast";
+rush.offer = patient.offer;
 rush.label = "立刻上塔";
 
 export function noDefense(state) {
-  layProduction(state, false);
+  lay(state, false);
 }
 noDefense.choose = () => "blast";
+noDefense.offer = patient.offer;
 noDefense.label = "不拦截来路";
 
 export function play(act, log = false) {
   const state = createRun(1, { layout: pocket });
   if (log) console.log(`\n==== ${act.label || "run"}`);
   let guard = 0;
-  while (state.phase !== "win" && state.phase !== "lose" && guard < 40) {
+  while (state.phase !== "win" && state.phase !== "lose" && guard < 24) {
     guard += 1;
     if (state.phase === "place") {
-      if (log) {
-        console.log(
-          `-- 第${state.day}日晨 ×${state.morningMult} 库存${totalStock(state, "ingot")} 血${state.coreHp} 手[${handTypes(state).join(",")}] ${state.note || ""}`,
-        );
-      }
+      if (log) console.log(`-- 第${state.day}日 倍率${state.morningMult} 库存${totalStock(state, "ingot")} 血${state.coreHp}`);
       act(state);
       if (log) console.log(describe(state));
       beginWork(state);
       resolveUntilDecision(state);
-      if (log) {
-        console.log(
-          `   夜 产出${JSON.stringify(state.producedToday)} 收集${JSON.stringify(state.collectedToday)} 波${JSON.stringify(state.wave)} 血${state.coreHp} 射击${state.towerShotsFired} → ${state.phase}`,
-        );
-      }
     } else if (state.phase === "choice") {
-      const pick = act.choose(state);
-      if (log) console.log(`   抉择 ${state.choiceOptions.join("/")} → ${pick}`);
-      choose(state, pick);
+      choose(state, act.choose(state));
     } else if (state.phase === "offer") {
-      if (log) console.log(`   征集 ${state.offers.map((o) => `${o.type}:${o.score}`).join(" | ")}`);
-      acceptOffers(state);
+      chooseOffer(state, act.offer(state));
     } else break;
   }
-  if (log) console.log(`END ${state.phase} ${state.ending?.reason} 日${state.day} 血${state.coreHp}`);
+  if (log) console.log(`END ${state.phase} ${state.ending?.reason || ""} 日${state.day} 血${state.coreHp}`);
   return state;
 }
 
-const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].replaceAll("\\", "/"));
-if (isMain || process.argv[1]?.endsWith("balance.js")) {
+if (process.argv[1]?.endsWith("balance.js")) {
   for (const act of [patient, rush, noDefense]) play(act, true);
 }
