@@ -21,6 +21,7 @@ import {
   isCovered,
   isOutsideProducer,
   kilnShortage,
+  nodeQuota,
   resolveUntilDecision,
   rotateSelection,
   runOneTick,
@@ -141,11 +142,10 @@ test("开局来路从基地向外延伸，周围一格可部署，没有棋盘�
     if (!path.some((p) => p.x === ring.x && p.y === ring.y) && !state.buildings.some((b) => b.x === ring.x && b.y === ring.y)) {
       assert.equal(canPlace(state, "hedge", ring.x, ring.y), true);
     }
-    const nodes = state.buildings.filter((b) => buildings[b.type].node);
-    assert.deepEqual(nodes.map((b) => b.type).sort(), ["stone", "wood"]);
-    for (const node of nodes) {
-      assert.equal(canMove(state, node), true);
-      assert.equal(inBuildZone(state, node.x, node.y), true);
+    assert.equal(state.buildings.filter((b) => buildings[b.type].node).length, 0, `seed ${seed} 资源点不落地`);
+    for (const type of ["wood", "stone"]) {
+      assert.equal(state.blueprints.includes(type), true, `seed ${seed} 手上有${type}`);
+      assert.equal(nodeQuota(state, type).left, 2, `seed ${seed} ${type} 座数`);
     }
     seen.add(path.map((p) => `${p.x},${p.y}`).join("|"));
   }
@@ -160,8 +160,8 @@ test("开局解锁农田和扩建点，产出粘土后才给出砖窑图纸", ()
   build(state, "hedge", 3, 5);
   night(state);
   toPlace(state);
-  assert.equal(state.buildings.some((b) => b.type === "clay"), true);
-  const clay = state.buildings.find((b) => b.type === "clay");
+  assert.equal(state.blueprints.includes("clay"), true);
+  const clay = build(state, "clay", 4, 5);
   clay.buffer.clay = 4;
   night(state);
   assert.equal(state.phase, "offer");
@@ -188,7 +188,7 @@ test("功能句写取料、产出、范围和花费，不含旧称呼", () => {
   assert.match(buildingDetail("blast"), /再多拿 1 个铁/);
   assert.equal(strings.endings.core, "基地被攻破了。路上的敌人打到了基地。");
   assert.equal(strings.endings.coreLow, "基地被攻破了。今天的倍率低，哨塔射击次数少。");
-  assert.equal(strings.guides.day1, "先把农田放在空地上。结算前都能挪开或收回。");
+  assert.equal(strings.guides.day1, "手上有木头和石头。放到基地旁边，再放农田。结算前都能挪开或收回。");
   assert.equal(strings.guides.work, "建造范围内的产出，结算时收进库存。");
   assert.equal(strings.guides.outside, undefined);
   assert.equal(strings.marks.stock, "这格有");
@@ -822,8 +822,10 @@ test("第一次做出青铜后，放置阶段点进入蒸汽时代，煤炭和�
   assert.equal(state.blueprints.includes("post"), true);
   assert.equal(state.blueprints.includes("boiler"), true);
   toPlace(state);
-  const iron = state.buildings.find((b) => b.type === "iron");
-  const coal = state.buildings.find((b) => b.type === "coal");
+  assert.equal(state.blueprints.includes("iron"), true);
+  assert.equal(state.blueprints.includes("coal"), true);
+  const iron = spawnNode(state, "iron");
+  const coal = spawnNode(state, "coal");
   assert.ok(iron);
   assert.ok(coal);
   assert.equal(canMove(state, iron), true);
@@ -876,7 +878,7 @@ test("高炉炼钢，做出钢后放置阶段点进入钢铁时代并出现油�
   assert.equal(state.phase, "choice");
   assert.equal(choose(state, "pump").ok, true);
   toPlace(state);
-  assert.equal(state.buildings.some((b) => b.type === "oilfield"), true);
+  assert.equal(state.blueprints.includes("oilfield"), true);
   assert.equal(state.blueprints.includes("steelpost"), true);
 });
 
@@ -1060,13 +1062,13 @@ test("木头或石头进库存后的下一天才出现粘土", () => {
   toPlace(state);
   assert.ok((state.producedTotal.wood || 0) > 0);
   assert.equal(state.collectedTotal.wood || 0, 0);
-  assert.equal(state.buildings.some((b) => b.type === "clay"), false);
+  assert.equal(state.blueprints.includes("clay"), false);
   wood.x = 0;
   wood.y = 5;
   night(state);
   toPlace(state);
   assert.ok((state.collectedTotal.wood || 0) > 0);
-  assert.equal(state.buildings.some((b) => b.type === "clay"), true);
+  assert.equal(state.blueprints.includes("clay"), true);
 });
 
 test("砖窑拿不到粘土或粮食时标出缺少的材料", () => {
@@ -1090,17 +1092,17 @@ test("沙子和沙砾在粘土出现后的下一天出现，铜和锡在做出�
   night(state);
   toPlace(state);
   assert.equal(state.day, 2);
-  assert.equal(state.buildings.some((b) => b.type === "clay"), true);
-  assert.equal(state.buildings.some((b) => b.type === "sand"), false);
+  assert.equal(state.blueprints.includes("clay"), true);
+  assert.equal(state.blueprints.includes("sand"), false);
   night(state);
   toPlace(state);
   assert.equal(state.day, 3);
-  assert.equal(state.buildings.some((b) => b.type === "sand"), true);
-  assert.equal(state.buildings.some((b) => b.type === "gravel"), true);
+  assert.equal(state.blueprints.includes("sand"), true);
+  assert.equal(state.blueprints.includes("gravel"), true);
   state.producedTotal.brick = 1;
   night(state);
-  assert.equal(state.buildings.some((b) => b.type === "copper"), true);
-  assert.equal(state.buildings.some((b) => b.type === "tin"), true);
+  assert.equal(state.blueprints.includes("copper"), true);
+  assert.equal(state.blueprints.includes("tin"), true);
 });
 
 test("材料显示名使用新名字", () => {

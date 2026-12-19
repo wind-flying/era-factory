@@ -1,5 +1,5 @@
 import { buildingBrief, buildingDetail, buildings, costText, eras, run, strings } from "../data/content.js";
-import { anchorQuota, buildCost, canUpgrade, onPath, selectedType, supplyLink, upgradeCost } from "../sim/engine.js";
+import { anchorQuota, buildCost, canUpgrade, nodeQuota, onPath, selectedType, supplyLink, upgradeCost } from "../sim/engine.js";
 
 export function guideFor(state, { hint = "", invalid = false, fail = "", pick = "" } = {}) {
   const g = strings.guides;
@@ -35,9 +35,14 @@ export function guideFor(state, { hint = "", invalid = false, fail = "", pick = 
     main = buildingBrief(type);
     bits.push(buildingDetail(type));
     if (state.sel?.kind === "blueprint") {
-      bits.push(`现在建造要花：${costText(buildCost(state, type))}。`);
-      const quota = anchorQuota(state, type);
-      if (quota) bits.push(`还能放 ${quota.left} 座。`);
+      const seats = nodeQuota(state, type);
+      if (seats) {
+        bits.push(`资源点不花库存，要放在建造范围里，结算时才收进库存。已经放了 ${seats.used} 座，还能放 ${seats.left} 座。`);
+      } else {
+        bits.push(`现在建造要花：${costText(buildCost(state, type))}。`);
+        const quota = anchorQuota(state, type);
+        if (quota) bits.push(`还能放 ${quota.left} 座。`);
+      }
     }
     const selected = state.sel?.kind === "board" ? state.buildings.find((b) => b.uid === state.sel.uid) : null;
     if (selected) {

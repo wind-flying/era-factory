@@ -99,18 +99,6 @@ function onPathMap(map, x, y) {
   return map.path.some((p) => p.x === x && p.y === y);
 }
 
-function openness(map, x, y, other) {
-  let n = 0;
-  for (const [dx, dy] of DIRS) {
-    const nx = x + dx;
-    const ny = y + dy;
-    if (onPathMap(map, nx, ny)) continue;
-    if (other && other.x === nx && other.y === ny) continue;
-    n += 1;
-  }
-  return n;
-}
-
 export function zoneTiles(state) {
   const seen = new Set();
   const tiles = [];
@@ -154,11 +142,6 @@ export function mapBounds(state) {
   return { minX, minY, maxX, maxY, w: maxX - minX + 1, h: maxY - minY + 1 };
 }
 
-function blanksOf(state) {
-  const taken = new Set(state.buildings.map((b) => key(b.x, b.y)));
-  return zoneTiles(state).filter((t) => !onPathMap(state.map, t.x, t.y) && !taken.has(key(t.x, t.y)));
-}
-
 function eraOf(state) {
   return eras[state.era] || eras[0];
 }
@@ -178,8 +161,8 @@ function eraReady(state, era) {
   return false;
 }
 
-function hasType(state, type) {
-  return state.buildings.some((b) => b.type === type);
+function hasCard(state, type) {
+  return state.blueprints.includes(type);
 }
 
 export function buildRadius(state) {
@@ -219,23 +202,8 @@ function anchorMoveKeepsBuildings(state, stake, x, y) {
 }
 
 function placeStartNodes(state) {
-  const open = blanksOf(state);
-  const pool = open;
-  const gap = run.board.nodeGap;
-  let best = null;
-  for (let i = 0; i < pool.length; i++) {
-    for (let j = i + 1; j < pool.length; j++) {
-      const d = dist(pool[i], pool[j]);
-      if (d < gap) continue;
-      const room = openness(state.map, pool[i].x, pool[i].y, pool[j]) + openness(state.map, pool[j].x, pool[j].y, pool[i]);
-      const score = room * 10 + d;
-      if (!best || score > best.score) best = { a: pool[i], b: pool[j], score };
-    }
-  }
-  if (!best && pool.length >= 2) best = { a: pool[0], b: pool[pool.length - 1] };
-  if (!best) return;
-  addBuilding(state, run.startNodes[0], best.a.x, best.a.y, 0, { committed: false });
-  addBuilding(state, run.startNodes[1], best.b.x, best.b.y, 0, { committed: false });
+  // 资源点不再自动落地，开局以卡片发到手上，由玩家自己选位置。
+  unlockList(state, run.startNodes);
 }
 
 function unlockList(state, ids) {
@@ -282,14 +250,15 @@ export function createRun(seed = 1, opts = {}) {
   };
   addBuilding(state, "core", map.core.x, map.core.y, 0, { committed: true });
   unlockList(state, eras[0].unlock);
-  if (opts.layout?.nodes) {
+  if (opts.layout?.nodes?.length) {
     for (const node of opts.layout.nodes) {
       addBuilding(state, node.type, node.x, node.y, 0, { committed: false });
     }
   } else {
     placeStartNodes(state);
   }
-  state.sel = state.blueprints.length ? { kind: "blueprint", type: state.blueprints[0] } : null;
+  const firstCard = run.startNodes.find((type) => state.blueprints.includes(type)) || state.blueprints[0];
+  state.sel = firstCard ? { kind: "blueprint", type: firstCard } : null;
   return state;
 }
 
@@ -388,6 +357,18 @@ export function anchorQuota(state, type) {
   if (!def?.anchor) return null;
   const used = copiesOf(state, type);
   return { used, quota: def.anchor.quota, left: Math.max(0, def.anchor.quota - used) };
+}
+
+/**
+ * 资源点是手牌里的一张卡，本局能放几座写在 node.quota 上。
+ * 落下一座耗一座，本回合收回就退回。刷新读档也一样：已落地的按座数算。
+ */
+export function nodeQuota(state, type) {
+  const def = buildings[type];
+  if (!def?.node) return null;
+  const used = copiesOf(state, type);
+  const quota = def.node.quota ?? 1;
+  return { used, quota, left: Math.max(0, quota - used) };
 }
 
 export function canPlace(state, type, x, y, ignoreUid = null) {
@@ -502,6 +483,8 @@ export function tryPlace(state, x, y) {
     if ((def.era || 0) > state.era) return { ok: false, reason: "era" };
     const quota = anchorQuota(state, type);
     if (quota && quota.left <= 0) return { ok: false, reason: "quota", type };
+    const nodeLeft = nodeQuota(state, type);
+    if (nodeLeft && nodeLeft.left <= 0) return { ok: false, reason: "quota", type };
     if (!inBuildZone(state, x, y)) return { ok: false, reason: "range", type };
     if (!canPlace(state, type, x, y)) return { ok: false, reason: "invalid", type };
     const cost = buildCost(state, type);
@@ -1370,19 +1353,19 @@ function won(state) {
 function spawnEndOfDay(state) {
   const spec = run.progressNodes;
   if (!spec) return;
-  if ((state.producedTotal[spec.metalsAfter] || 0) > 0) spawnListed(state, spec.metals);
+  if ((state.producedTotal[spec.metalsAfter] || 0) > 0) grantNodes(state, spec.metals);
 }
 
 function spawnProgressMorning(state) {
   const spec = run.progressNodes;
   if (!spec) return;
   const collected = (spec.clayAfterCollect || []).some((mat) => (state.collectedTotal[mat] || 0) > 0);
-  if (collected && spec.clay && !hasType(state, spec.clay[0])) {
-    spawnListed(state, spec.clay);
+  if (collected && spec.clay && !hasCard(state, spec.clay[0])) {
+    grantNodes(state, spec.clay);
     state.clayDay = state.day;
   }
-  if (state.clayDay != null && state.day > state.clayDay && spec.afterClay && !hasType(state, spec.afterClay[0])) {
-    spawnListed(state, spec.afterClay);
+  if (state.clayDay != null && state.day > state.clayDay && spec.afterClay && !hasCard(state, spec.afterClay[0])) {
+    grantNodes(state, spec.afterClay);
   }
 }
 
@@ -1429,14 +1412,15 @@ function computeNote(state) {
   return null;
 }
 
-function spawnListed(state, types) {
+/**
+ * 资源点出现时只发卡，不落地。手上多一张卡，放到哪、放几座由玩家决定，
+ * 上限看 def.node.quota。已经发过的卡不重复发。
+ */
+function grantNodes(state, types) {
   for (const type of types || []) {
-    if (state.buildings.some((b) => b.type === type)) continue;
-    const tiles = blanksOf(state);
-    if (!tiles.length) continue;
-    const i = Math.abs((state.seed + state.day * 17 + type.charCodeAt(0) * 13) % tiles.length);
-    const spot = tiles[i];
-    addBuilding(state, type, spot.x, spot.y, 0, { committed: false });
+    if (!buildings[type]?.node) continue;
+    if (state.blueprints.includes(type)) continue;
+    state.blueprints.push(type);
   }
 }
 
@@ -1445,7 +1429,7 @@ function advanceEra(state) {
   state.eraUnlockedDay = state.day;
   state.justEra = true;
   unlockList(state, eras[state.era].unlock);
-  spawnListed(state, run.eraSpawns[state.era]);
+  grantNodes(state, run.eraSpawns[state.era]);
   state.morningMult = multFromStock(state, totalStock(state, keyMaterial(state)));
 }
 
@@ -1614,9 +1598,20 @@ export function describe(state) {
   return lines.join("\n");
 }
 
+/**
+ * 排布用的便捷函数：发卡并直接把资源点落在建造范围里离基地最远的空地，返回这座建筑。
+ * 正式对局里资源点只发卡，落点由玩家自己选；测试和平衡脚本用它快速搭好棋盘。
+ */
 export function spawnNode(state, type) {
-  spawnListed(state, [type]);
-  return state.buildings.find((b) => b.type === type) || null;
+  grantNodes(state, [type]);
+  const core = state.map.core;
+  const taken = new Set(state.buildings.map((b) => key(b.x, b.y)));
+  const free = zoneTiles(state).filter((t) => !onPathMap(state.map, t.x, t.y) && !taken.has(key(t.x, t.y)));
+  const freeKeys = new Set(free.map((t) => key(t.x, t.y)));
+  const room = (t) => DIRS.filter(([dx, dy]) => freeKeys.has(key(t.x + dx, t.y + dy))).length;
+  const best = free.sort((a, b) => room(b) - room(a) || dist(b, core) - dist(a, core) || a.y - b.y || a.x - b.x)[0];
+  if (!best) return null;
+  return addBuilding(state, type, best.x, best.y, 0, { committed: false });
 }
 
 export function grantStock(state, material, amount) {

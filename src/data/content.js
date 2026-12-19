@@ -207,7 +207,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 1, outs: [{ material: "wood", amount: 2 }] },
+    node: { moveFromEra: 1, quota: 2, outs: [{ material: "wood", amount: 2 }] },
   },
   stone: {
     id: "stone",
@@ -215,7 +215,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 1, outs: [{ material: "stone", amount: 2 }] },
+    node: { moveFromEra: 1, quota: 2, outs: [{ material: "stone", amount: 2 }] },
   },
   clay: {
     id: "clay",
@@ -223,7 +223,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 1, outs: [{ material: "clay", amount: 2 }] },
+    node: { moveFromEra: 1, quota: 2, outs: [{ material: "clay", amount: 2 }] },
   },
   sand: {
     id: "sand",
@@ -231,7 +231,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 1, outs: [{ material: "sand", amount: 2 }] },
+    node: { moveFromEra: 1, quota: 2, outs: [{ material: "sand", amount: 2 }] },
   },
   gravel: {
     id: "gravel",
@@ -239,7 +239,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 1, outs: [{ material: "gravel", amount: 2 }] },
+    node: { moveFromEra: 1, quota: 2, outs: [{ material: "gravel", amount: 2 }] },
   },
   copper: {
     id: "copper",
@@ -247,7 +247,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 2, outs: [{ material: "copper", amount: 2 }] },
+    node: { moveFromEra: 2, quota: 2, outs: [{ material: "copper", amount: 2 }] },
   },
   tin: {
     id: "tin",
@@ -255,7 +255,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 2, outs: [{ material: "tin", amount: 2 }] },
+    node: { moveFromEra: 2, quota: 2, outs: [{ material: "tin", amount: 2 }] },
   },
   coal: {
     id: "coal",
@@ -263,7 +263,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 1,
-    node: { moveFromEra: 1, outs: [{ material: "coal", amount: 2 }] },
+    node: { moveFromEra: 1, quota: 3, outs: [{ material: "coal", amount: 2 }] },
   },
   iron: {
     id: "iron",
@@ -271,7 +271,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 1,
-    node: { moveFromEra: 2, outs: [{ material: "iron", amount: 2 }] },
+    node: { moveFromEra: 2, quota: 2, outs: [{ material: "iron", amount: 2 }] },
   },
   oilfield: {
     id: "oilfield",
@@ -279,7 +279,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 2,
-    node: { moveFromEra: 3, outs: [] },
+    node: { moveFromEra: 3, quota: 2, outs: [] },
   },
   shed: {
     id: "shed",
@@ -694,7 +694,7 @@ export const run = {
   enemyAttack: 20,
   enemyName: "来敌",
   upgradeCost: { base: 1, step: 1 },
-  board: { minPath: 10, maxPath: 14, nodeGap: 4 },
+  board: { minPath: 10, maxPath: 14 },
   startNodes: ["wood", "stone"],
   eraSpawns: { 1: ["coal", "iron"], 2: ["oilfield"] },
   progressNodes: {
@@ -828,7 +828,7 @@ export function placeFailText(type, reason, cost) {
   const name = buildings[type]?.name || "";
   if (reason === "cost") return `材料不够：${name}要${costText(cost)}。`;
   if (reason === "range") return strings.guides.range;
-  if (reason === "quota") return strings.guides.quota;
+  if (reason === "quota") return buildings[type]?.node ? strings.guides.nodeQuota : strings.guides.quota;
   return strings.guides.invalid;
 }
 
@@ -865,7 +865,7 @@ export const strings = {
     core: "基地被攻破了。路上的敌人打到了基地。",
   },
   guides: {
-    day1: "先把农田放在空地上。结算前都能挪开或收回。",
+    day1: "手上有木头和石头。放到基地旁边，再放农田。结算前都能挪开或收回。",
     place: "点空地来建造。这回合放下、挪过或升级过的，结算前都能再改。",
     wave: "结算后，敌人会沿路走向基地。",
     locked: "已锁定。",
@@ -877,5 +877,6 @@ export const strings = {
     invalid: "这里不能建。",
     range: "这里不在建造范围里。",
     quota: "这个时代的扩建点已经放满了。",
+    nodeQuota: "这种资源点已经放满了。",
   },
 };
