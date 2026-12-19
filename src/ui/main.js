@@ -25,6 +25,7 @@ import {
   onPath,
   steamMissing,
   resolveUntilDecision,
+  anchorLockReason,
   rotateSelection,
   sanitizeRun,
   selectBoard,
@@ -334,7 +335,7 @@ function tileHtml(x, y, aim) {
   classes.push("zone");
   if (state.phase === "place" && b && !buildings[b.type].fixed) {
     const mark = moveMark(b);
-    if (mark === "锁") classes.push("locked");
+    if (mark === strings.marks.locked) classes.push("locked");
     else if (mark) classes.push("loose");
   }
   if (hover && hover.x === x && hover.y === y && state.phase === "place") classes.push("hot");
@@ -603,7 +604,14 @@ function onTile(x, y) {
       }
       if (b && !buildings[b.type].fixed) {
         const pick = selectBoard(state, b.uid);
-        if (!pick.ok && pick.reason === "locked" && buildings[b.type].anchor) flashInvalid(strings.guides.anchorBusy);
+        if (!pick.ok && pick.reason === "locked" && buildings[b.type].anchor) {
+          flashInvalid(anchorLockReason(state, b) === "busy" ? strings.guides.anchorBusy : strings.guides.anchorHolds);
+        }
+        render();
+        return;
+      }
+      if (b && buildings[b.type].fixed) {
+        clearSelection(state);
         render();
         return;
       }

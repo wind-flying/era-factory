@@ -24,6 +24,7 @@ import {
   nodeQuota,
   resolveUntilDecision,
   anchorHoldsBuildings,
+  anchorLockReason,
   rotateSelection,
   sanitizeRun,
   runOneTick,
@@ -1128,10 +1129,11 @@ test("扩建点一回合内可以一层接一层往外接", () => {
   assert.equal(canPlace(state, "stake", 5, 4), true);
   const c = build(state, "stake", 5, 4);
   assert.equal(c.x, 5);
-  // 扩建点之间不算「压着建筑」，接起来的三座都还能继续挪
-  assert.equal(canMove(state, a), true);
-  assert.equal(canMove(state, b), true);
+  // 扩建点之间不算「压着建筑」，但里面的两座撑着外面的，搬不动；最外面那座还能调
+  assert.equal(canMove(state, a), false);
+  assert.equal(canMove(state, b), false);
   assert.equal(canMove(state, c), true);
+  assert.equal(anchorLockReason(state, a), "holds");
   // 普通建筑也跟着进到最外层
   assert.equal(canPlace(state, "hedge", 6, 4), true);
 });
@@ -1145,22 +1147,28 @@ test("贴着基地的扩建点不算被压住，可以继续挪", () => {
   assert.equal(canMove(state, a), true);
 });
 
-test("挪扩建点会把外面的东西甩出范围时，不让挪", () => {
+test("两座扩建点不能轮流往外挪，把范围搬到棋盘边上", () => {
   const state = createRun(1);
   grantStock(state, "wood", 40);
   const a = build(state, "stake", 0, -2);
   const b = build(state, "stake", 0, -3);
-  assert.equal(canMove(state, a), true);
-  // 挪开就够不着外面那座扩建点
+  // 外面那座是靠里面那座撑住的，所以两座都别想再挪
   state.sel = { kind: "board", uid: a.uid };
-  const blocked = tryPlace(state, 0, -1);
-  assert.equal(blocked.ok, false);
-  assert.equal(blocked.reason, "anchor-holds");
-  // 贴着外面那座挪，两边都还在范围里
-  assert.equal(tryPlace(state, 1, -3).ok, true);
-  assert.equal(a.x, 1);
-  assert.equal(a.y, -3);
-  assert.equal(inBuildZone(state, 0, -3), true);
+  assert.equal(tryPlace(state, 0, -1).ok, false);
+  assert.equal(a.x, 0);
+  assert.equal(a.y, -2);
+  state.sel = { kind: "board", uid: b.uid };
+  const out = tryPlace(state, 0, -4);
+  assert.equal(out.ok, false);
+  assert.equal(b.x, 0);
+  assert.equal(b.y, -3);
+  // 想把范围推出去只能新放一座，名额有限制
+  assert.equal(canPlace(state, "stake", 0, -4), true);
+  // 把外面那座收回，里面那座就能重新摆了
+  state.sel = { kind: "board", uid: b.uid };
+  assert.equal(undoPlacement(state).ok, true);
+  state.sel = { kind: "board", uid: a.uid };
+  assert.equal(canMove(state, a), true);
 });
 
 test("扩建点范围里站了建筑就搬不动", () => {

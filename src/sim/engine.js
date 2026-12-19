@@ -190,11 +190,33 @@ function anchorsOf(state) {
 }
 
 /**
- * 建造范围：基地和来路周围，加上每座扩建点自己那一圈。
+ * 从基地和来路出发，一层层把站得住的扩建点收进来。
+ * 一座扩建点只有挨着已经站得住的范围，才算数；两座互相撑着的谁也进不来，
+ * 也就没法轮流往外挪、把范围一路搬到棋盘边上。
+ */
+export function trustedAnchors(state, ignoreUid = null) {
+  const anchors = anchorsOf(state).filter((b) => b.uid !== ignoreUid);
+  const trusted = [];
+  for (let pass = 0; pass <= anchors.length; pass++) {
+    let grew = false;
+    for (const b of anchors) {
+      if (trusted.includes(b)) continue;
+      if (zoneWith(state, b.x, b.y, trusted)) {
+        trusted.push(b);
+        grew = true;
+      }
+    }
+    if (!grew) break;
+  }
+  return trusted;
+}
+
+/**
+ * 建造范围：基地和来路周围，加上站得住的扩建点各自己那一圈。
  * 扩建点可以一层贴一层往外接，这一回合里新放的也算，所以能一回合连着铺几层。
  */
 export function inBuildZone(state, x, y, ignoreUid = null) {
-  return zoneWith(state, x, y, anchorsOf(state), ignoreUid);
+  return zoneWith(state, x, y, trustedAnchors(state, ignoreUid));
 }
 
 /**
@@ -332,11 +354,23 @@ export function isCoreTile(state, x, y) {
   return state.map.core.x === x && state.map.core.y === y;
 }
 
+/**
+ * 这座扩建点这一回合为什么搬不动。"busy" 是范围里站着真建筑，
+ * "holds" 是外面的扩建点全靠它撑着。null 表示能搬。
+ */
+export function anchorLockReason(state, stake) {
+  if (!stake || !buildings[stake.type]?.anchor) return null;
+  if (anchorHoldsBuildings(state, stake)) return "busy";
+  const total = anchorsOf(state).length;
+  if (trustedAnchors(state, stake.uid).length !== total - 1) return "holds";
+  return null;
+}
+
 export function canMove(state, building) {
   if (!building || state.phase !== "place") return false;
   const def = buildings[building.type];
   if (!def || def.fixed) return false;
-  if (def.anchor) return !anchorHoldsBuildings(state, building);
+  if (def.anchor) return anchorLockReason(state, building) === null;
   if (!building.committed || building.adjusted) return true;
   if (def.node) return state.era >= (def.node.moveFromEra ?? 99);
   return true;
@@ -427,18 +461,7 @@ export function canPlace(state, type, x, y, ignoreUid = null) {
 export function sanitizeRun(state) {
   if (!state || !Array.isArray(state.buildings)) return 0;
   const anchors = anchorsOf(state);
-  const trusted = [];
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const b of anchors) {
-      if (trusted.includes(b)) continue;
-      if (zoneWith(state, b.x, b.y, trusted)) {
-        trusted.push(b);
-        grew = true;
-      }
-    }
-  }
+  const trusted = trustedAnchors(state);
   const bad = anchors.filter((b) => !trusted.includes(b));
   if (!bad.length) return 0;
   state.buildings = state.buildings.filter((b) => !bad.includes(b));
@@ -562,7 +585,9 @@ export function tryPlace(state, x, y) {
   const b = state.buildings.find((item) => item.uid === state.sel.uid);
   if (!b) return { ok: false, reason: "noselection" };
   if (!canMove(state, b)) {
-    if (buildings[b.type]?.anchor && anchorHoldsBuildings(state, b)) return { ok: false, reason: "anchor-busy", type: b.type };
+    const why = anchorLockReason(state, b);
+    if (why === "busy") return { ok: false, reason: "anchor-busy", type: b.type };
+    if (why === "holds") return { ok: false, reason: "anchor-holds", type: b.type };
     return { ok: false, reason: "locked" };
   }
   if (b.x === x && b.y === y) return { ok: true, uid: b.uid };
