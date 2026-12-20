@@ -3,7 +3,7 @@
  * 没解锁的建筑也把「要什么、出什么」写清楚，能提前规划摆法。
  * 纯函数，只读数据和对局状态。
  */
-import { buildingBrief, buildings, materials, strings } from "../data/content.js";
+import { buildingBrief, buildings, eras, materials, strings } from "../data/content.js";
 
 function matName(id) {
   return materials[id]?.name || id;
@@ -25,24 +25,33 @@ function inputText(recipe) {
 /** 图鉴的三组：采集、加工、其它。 */
 export function bookGroups(state) {
   const owned = new Set(state.blueprints || []);
+  const key = eras[state.era]?.keyMaterial;
   const gather = [];
   const craft = [];
   const other = [];
   for (const def of Object.values(buildings)) {
     if (!def.id || def.fixed) continue;
-    const row = { id: def.id, name: def.name, own: owned.has(def.id) };
+    const row = { id: def.id, name: def.name, own: owned.has(def.id), key: false };
     if (def.node) {
       const io = def.node.outs?.length
         ? `产出 ${outsText(def.node.outs)}`
         : def.pump
           ? `就近采 ${matName(def.pump.material)} ${def.pump.amount}`
           : buildingBrief(def.id);
-      gather.push({ ...row, io });
+      gather.push({ ...row, key: def.node.outs?.some((o) => o.material === key), io });
     } else if (def.recipe) {
       const out = def.recipe.output;
-      craft.push({ ...row, io: `${inputText(def.recipe) || "—"} → ${matName(out.material)} ${out.base}` });
+      craft.push({
+        ...row,
+        key: out.material === key,
+        io: `${inputText(def.recipe) || "—"} → ${matName(out.material)} ${out.base}`,
+      });
     } else if (def.produce?.outs?.length) {
-      other.push({ ...row, io: `产出 ${outsText(def.produce.outs)}` });
+      other.push({
+        ...row,
+        key: def.produce.outs.some((o) => o.material === key),
+        io: `产出 ${outsText(def.produce.outs)}`,
+      });
     } else if (def.pump) {
       other.push({ ...row, io: `就近采 ${matName(def.pump.material)} ${def.pump.amount}` });
     } else {
@@ -64,7 +73,7 @@ export function bookHtml(state) {
       <ul>${g.rows
         .map(
           (r) =>
-            `<li class="${r.own ? "own" : "locked"}"><b>${r.name}</b>${r.io ? `<span>${r.io}</span>` : ""}${
+            `<li class="${r.own ? "own" : "locked"}${r.key ? " key" : ""}"><b>${r.name}</b>${r.io ? `<span>${r.io}</span>` : ""}${
               r.own ? "" : `<em>${strings.book.locked}</em>`
             }</li>`,
         )
