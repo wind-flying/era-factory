@@ -1,0 +1,11 @@
+job_status=success
+---
+== start Sun Dec 20 11:18:23 UTC 2026
+url=https://aka.doubaocdn.com/s/gVvvTVpAOZ
+download 9632 bytes
+patch 18265 bytes
+applied
+To https://github.com/wind-flying/era-factory
+   08f0069..9f75a54  HEAD -> main
+pushed
+https://github.com/wind-flying/era-factory/actions/runs/50618271699
