@@ -1,9 +1,6 @@
-== start Sun Dec 20 11:18:23 UTC 2026
-url=https://aka.doubaocdn.com/s/gVvvTVpAOZ
-download 9632 bytes
-patch 18265 bytes
-applied
-To https://github.com/wind-flying/era-factory
-   08f0069..9f75a54  HEAD -> main
-pushed
-https://github.com/wind-flying/era-factory/actions/runs/50618271699
+== start Sun Dec 20 11:22:16 UTC 2026
+url=https://aka.doubaocdn.com/s/Kj6nd7zGSX
+download 2944 bytes
+patch 6047 bytes
+error: patch failed: .github/workflows/apply-patch.yml:16
+error: .github/workflows/apply-patch.yml: patch does not apply
