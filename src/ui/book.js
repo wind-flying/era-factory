@@ -3,7 +3,7 @@
  * 没解锁的建筑也把「要什么、出什么」写清楚，能提前规划摆法。
  * 纯函数，只读数据和对局状态。
  */
-import { buildings, materials, strings } from "../data/content.js";
+import { buildingBrief, buildings, materials, strings } from "../data/content.js";
 
 function matName(id) {
   return materials[id]?.name || id;
@@ -32,7 +32,12 @@ export function bookGroups(state) {
     if (!def.id || def.fixed) continue;
     const row = { id: def.id, name: def.name, own: owned.has(def.id) };
     if (def.node) {
-      gather.push({ ...row, io: `产出 ${outsText(def.node.outs) || "—"}` });
+      const io = def.node.outs?.length
+        ? `产出 ${outsText(def.node.outs)}`
+        : def.pump
+          ? `就近采 ${matName(def.pump.material)} ${def.pump.amount}`
+          : buildingBrief(def.id);
+      gather.push({ ...row, io });
     } else if (def.recipe) {
       const out = def.recipe.output;
       craft.push({ ...row, io: `${inputText(def.recipe) || "—"} → ${matName(out.material)} ${out.base}` });
@@ -41,7 +46,7 @@ export function bookGroups(state) {
     } else if (def.pump) {
       other.push({ ...row, io: `就近采 ${matName(def.pump.material)} ${def.pump.amount}` });
     } else {
-      other.push({ ...row, io: "" });
+      other.push({ ...row, io: buildingBrief(def.id) });
     }
   }
   return [

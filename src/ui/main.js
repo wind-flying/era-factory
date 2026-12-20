@@ -861,6 +861,8 @@ app.addEventListener("click", (e) => {
     dragged = false;
     return;
   }
+  // 面板里的空白处点了不关，只有背景和「关闭」按钮关
+  if (e.target.closest(".bookpanel") && !e.target.closest("[data-act='book-close']")) return;
   const act = e.target.closest("[data-act]");
   if (act) {
     if (act.disabled) return;

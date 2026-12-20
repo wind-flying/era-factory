@@ -34,6 +34,9 @@ test("图鉴列出所有非固定建筑的配方，未解锁的也写清楚要�
   assert.match(furnace.io, /锡/);
   assert.match(furnace.io, /青铜/);
   assert.equal(furnace.own, false);
+  const oil = rows.find((r) => r.id === "oilfield");
+  assert.match(oil.io, /石油|抽油机/);
+  assert.doesNotMatch(rows.map((r) => r.io).join(""), /undefined|—$/);
   for (const def of Object.values(buildings)) {
     if (!def.id || def.fixed) continue;
     assert.ok(rows.some((r) => r.id === def.id), `${def.id} 漏了`);
