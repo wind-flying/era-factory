@@ -466,14 +466,16 @@ function chip(type, mods = "") {
   const on = state.sel?.kind === "blueprint" && state.sel.type === type;
   const quota = anchorQuota(state, type) || nodeQuota(state, type);
   const cost = costText(buildCost(state, type));
-  const full = !!quota && quota.left <= 0;
-  const note = quota
+  const full = !!quota && quota.left != null && quota.left <= 0;
+  const note = quota && quota.left != null
     ? full
       ? "已经放满"
       : `还能放${quota.left}座`
     : cost === "不用花库存"
       ? "不用花"
-      : cost;
+      : quota
+        ? `${cost} · 已${quota.used}座`
+        : cost;
   const cls = `chip${def.node ? " node" : ""}${on ? " on" : ""}${full ? " full" : ""}${mods ? ` ${mods}` : ""}`;
   return `<button type="button" class="${cls}" data-blue="${esc(type)}"${full ? " disabled" : ""}>${glyph(type)}<span>${esc(def.name)}</span><em>${esc(note)}</em></button>`;
 }

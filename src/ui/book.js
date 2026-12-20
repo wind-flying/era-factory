@@ -3,7 +3,7 @@
  * 没解锁的建筑也把「要什么、出什么」写清楚，能提前规划摆法。
  * 纯函数，只读数据和对局状态。
  */
-import { buildingBrief, buildings, eras, materials, strings } from "../data/content.js";
+import { buildingBrief, buildings, costText, eras, materials, strings } from "../data/content.js";
 
 const esc = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -33,7 +33,7 @@ export function bookGroups(state) {
   const other = [];
   for (const def of Object.values(buildings)) {
     if (!def.id || def.fixed) continue;
-    const row = { id: def.id, name: def.name, own: owned.has(def.id), key: false };
+    const row = { id: def.id, name: def.name, own: owned.has(def.id), key: false, pay: def.cost ? costText(def.cost) : "" };
     if (def.node) {
       const io = def.node.outs?.length
         ? `产出 ${outsText(def.node.outs)}`
@@ -86,7 +86,7 @@ export function bookHtml(state) {
       <ul>${g.rows
         .map(
           (r) =>
-            `<li class="${r.own ? "own" : "locked"}${r.key ? " key" : ""}"><b>${r.name}</b>${r.io ? `<span>${r.io}</span>` : ""}${
+            `<li class="${r.own ? "own" : "locked"}${r.key ? " key" : ""}"><b>${r.name}</b>${r.io ? `<span>${r.io}</span>` : ""}${r.pay ? `<span class="pay">花 ${r.pay}</span>` : ""}${
               r.key ? `<em class="k">${strings.keyMark}</em>` : r.own ? "" : `<em>${strings.book.locked}</em>`
             }</li>`,
         )

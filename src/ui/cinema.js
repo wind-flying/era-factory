@@ -21,6 +21,7 @@ const TIER = {
   coal: "raw",
   oil: "raw",
   brick: "made",
+  pottery: "made",
   steel: "made",
   aluminum: "made",
   bronze: "mix",

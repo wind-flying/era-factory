@@ -41,7 +41,8 @@ export function guideFor(state, { hint = "", invalid = false, fail = "", pick = 
       } else {
         bits.push(`现在建造要花：${costText(buildCost(state, type))}。`);
         const quota = anchorQuota(state, type);
-        if (quota) bits.push(`还能放 ${quota.left} 座。`);
+        if (quota && quota.left != null) bits.push(`还能放 ${quota.left} 座。`);
+        else if (quota) bits.push(`扩建点不限座数，但越铺越贵：已经放了 ${quota.used} 座。`);
       }
     }
     const selected = state.sel?.kind === "board" ? state.buildings.find((b) => b.uid === state.sel.uid) : null;

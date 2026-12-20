@@ -974,3 +974,35 @@ button.act:disabled { opacity: 0.4; cursor: default; }
   line-height: 1.5;
   color: #b8a487;
 }
+
+/* 字整体偏小，往上一档：盘面不动，只放大读得费劲的那几处 */
+.mat { font-size: 13px; padding: 2px 9px; }
+.mat b { font-size: 14px; }
+.mat em { font-size: 11px; }
+.guide { font-size: 19px; }
+.sub { font-size: 16px; }
+.status b { font-size: 19px; }
+.chip span { font-size: 14px; }
+.chip em { font-size: 12px; }
+.chip.inrail span { font-size: 14px; }
+.chip.inrail em { font-size: 11px; }
+.chip.inrail svg { width: 24px; height: 24px; }
+.chip.inrail { grid-template-columns: 24px minmax(0, 1fr); }
+.railtitle { font-size: 12px; }
+.etab { font-size: 12px; padding: 3px 7px; }
+.railnote { font-size: 12px; }
+.bookbody li { font-size: 14px; }
+.bookbody h3 { font-size: 13px; }
+.bookbody li em { font-size: 12px; }
+.booknote { font-size: 12px; }
+.tile .bname { font-size: clamp(10px, calc(var(--tile) * 0.21), 14px); }
+.float.batch, .float.warn, .float.hurt { font-size: 16px; }
+@media (max-width: 900px) {
+  .guide { font-size: 17px; }
+  .sub { font-size: 15px; }
+  .chip.inrail span { font-size: 13px; }
+  .chip.inrail em { font-size: 10px; }
+}
+
+.bookbody li .pay { color: #8a6a3c; }
+.bookbody li.locked .pay { color: #7a6248; }

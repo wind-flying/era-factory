@@ -150,8 +150,10 @@ function keyMaterial(state) {
   return eraOf(state).keyMaterial;
 }
 
-export function towerAmmo(state) {
-  return eraOf(state).towerAmmo;
+export function towerAmmo(state, def = null) {
+  const own = def?.military?.ammo;
+  if (own === "") return null; // 明确写空串 = 不吃弹药
+  return own || eraOf(state).towerAmmo;
 }
 
 function eraReady(state, era) {
@@ -388,7 +390,7 @@ export function canUndoUpgrade(state, building) {
   return !!(building && state.phase === "place" && building.upgradedToday > 0);
 }
 
-function copiesOf(state, type) {
+export function copiesOf(state, type) {
   return state.buildings.filter((b) => b.type === type).length;
 }
 
@@ -400,8 +402,10 @@ export function buildCost(state, type) {
   if (built < free) return {};
   const paid = built - free;
   const cost = { ...(def.cost || {}) };
+  const curve = def.growth;
+  const strain = curve ? 1 + (curve.factor || 0) * Math.max(0, paid - (curve.after ?? 0)) : 1;
   for (const [mat, step] of Object.entries(def.costStep || {})) {
-    cost[mat] = (cost[mat] || 0) + step * paid;
+    cost[mat] = (cost[mat] || 0) + Math.round(step * paid * strain * 10) / 10;
   }
   if (def.extraFrom && built >= def.extraFrom.after) {
     for (const [mat, n] of Object.entries(def.extraFrom.cost || {})) {
@@ -429,7 +433,9 @@ export function anchorQuota(state, type) {
   const def = buildings[type];
   if (!def?.anchor) return null;
   const used = copiesOf(state, type);
-  return { used, quota: def.anchor.quota, left: Math.max(0, def.anchor.quota - used) };
+  const quota = def.anchor.quota ?? null;
+  // 扩建点不设硬上限：想多铺就多掏材料，造价按 growth 曲线往上走。
+  return { used, quota, left: quota == null ? null : Math.max(0, quota - used) };
 }
 
 /**
@@ -516,7 +522,7 @@ function recipeMaterials(state, def) {
 function aimMaterials(state, type) {
   const def = buildings[type];
   if (!def) return [];
-  if (def.military) return [towerAmmo(state)].filter(Boolean);
+  if (def.military) return [towerAmmo(state, def)].filter(Boolean);
   if (def.recipe) return recipeMaterials(state, def);
   return def.aim?.materials || [];
 }
@@ -574,7 +580,7 @@ export function tryPlace(state, x, y) {
     if (!def || !state.blueprints.includes(type)) return { ok: false, reason: "noselection" };
     if ((def.era || 0) > state.era) return { ok: false, reason: "era" };
     const quota = anchorQuota(state, type);
-    if (quota && quota.left <= 0) return { ok: false, reason: "quota", type };
+    if (quota && quota.left != null && quota.left <= 0) return { ok: false, reason: "quota", type };
     const nodeLeft = nodeQuota(state, type);
     if (nodeLeft && nodeLeft.left <= 0) return { ok: false, reason: "quota", type };
     if (!inBuildZone(state, x, y)) return { ok: false, reason: "range", type };
@@ -1205,7 +1211,7 @@ export function supplyLink(state, building) {
   if (!building) return null;
   const def = buildings[building.type];
   const spec = def.military
-    ? { port: def.military.port, materials: [towerAmmo(state)], amount: 1 }
+    ? { port: def.military.port, materials: [towerAmmo(state, def)], amount: 1 }
     : def.recipe
       ? { port: def.recipe.primary.port, materials: recipeMaterials(state, def), amount: 1, reach: def.recipe.primary.reach }
         : def.drive
@@ -1350,7 +1356,13 @@ function armTowers(state) {
     b.disarmed = false;
     b.shotsLeft = 0;
     if (!mil) continue;
-    const src = findSource(state, b, { port: mil.port, materials: [towerAmmo(state)], amount: 1 });
+    const ammo = towerAmmo(state, buildings[b.type]);
+    if (!ammo) {
+      b.armed = true;
+      b.shotsLeft = state.morningMult;
+      continue;
+    }
+    const src = findSource(state, b, { port: mil.port, materials: [ammo], amount: 1 });
     if (!src) {
       b.disarmed = true;
       continue;

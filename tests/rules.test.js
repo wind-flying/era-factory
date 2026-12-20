@@ -12,6 +12,7 @@ import {
   canMove,
   canPlace,
   canUndo,
+  copiesOf,
   choose,
   chooseOffer,
   createRun,
@@ -182,7 +183,9 @@ test("功能句写取料、产出、范围和花费，不含旧称呼", () => {
   assert.equal(buildingBrief("coke"), "从前面拿木头，做成煤炭。");
   assert.equal(buildingBrief("barn"), "把前面的粮食搬过来。存的粮食越多，旁边的工坊每次做得越多。");
   assert.equal(buildingBrief("tower"), "从前面拿金属，用来射击。");
-  assert.match(buildingDetail("stake"), /最多放 3 座/);
+  assert.match(buildingDetail("stake"), /不限座数/);
+  assert.match(buildingDetail("pottery"), /4 个粘土/);
+  assert.match(buildingDetail("flue"), /砖窑、砖炉/);
   assert.match(buildingDetail("kiln"), /拿 4 个粘土/);
   assert.match(buildingDetail("kiln"), /沙子/);
   assert.match(buildingDetail("engine"), /1 个煤炭/);
@@ -258,11 +261,12 @@ test("建造范围限制落点，扩建点扩一格且结算后锁定不退名�
   const stake = build(state, "stake", 3, 5);
   assert.equal(inBuildZone(state, 3, 4), true);
   assert.equal(inBuildZone(state, 3, 3), false);
-  assert.equal(anchorQuota(state, "stake").left, 2);
+  // 扩建点没有硬名额：想多铺就多花钱
+  assert.equal(anchorQuota(state, "stake").left, null);
   state.sel = { kind: "board", uid: stake.uid };
   assert.equal(canUndo(state, stake), true);
   assert.equal(undoPlacement(state).ok, true);
-  assert.equal(anchorQuota(state, "stake").left, 3);
+  assert.equal(anchorQuota(state, "stake").left, null);
   build(state, "stake", 3, 5);
   // 这座农田只有靠扩建点撑出来的格子才站得住，结算后扩建点还是定住的
   build(state, "hedge", 3, 4);
@@ -271,7 +275,7 @@ test("建造范围限制落点，扩建点扩一格且结算后锁定不退名�
   const locked = state.buildings.find((b) => b.type === "stake");
   assert.equal(canMove(state, locked), false);
   assert.equal(canUndo(state, locked), false);
-  assert.equal(anchorQuota(state, "stake").left, 2);
+  assert.equal(copiesOf(state, "stake"), 1);
 });
 
 test("解锁图纸后用库存建造，重复建造加价，沙砾进库存前扩建点只花木头", () => {
