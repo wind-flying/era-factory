@@ -355,7 +355,7 @@ function tileHtml(x, y, aim) {
     return `<div class="tile hidden" data-x="${x}" data-y="${y}" aria-hidden="true"></div>`;
   }
   classes.push("zone");
-  const pulseBorn = pulses.get(b.uid);
+  const pulseBorn = b ? pulses.get(b.uid) : undefined;
   const pulseAge = pulseBorn == null ? Infinity : performance.now() - pulseBorn;
   if (pulseAge >= 0 && pulseAge < 380) classes.push("pop");
   if (state.phase === "place" && b && !buildings[b.type].fixed) {
@@ -596,7 +596,7 @@ function playPops(items, done) {
     }
     const e = items[i++];
     const born = performance.now();
-    pulses.set(e.uid, born + 380);
+    pulses.set(e.uid, born);
     fxUntil = born + 760;
     floats.push({ x: e.x, y: e.y, text: popText(e.amount), kind: `pop t-${tierOf(e.material)}`, born });
     play("tick");
