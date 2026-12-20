@@ -49,6 +49,8 @@ test("图鉴 HTML 可点关闭，且不出现 undefined", () => {
   assert.match(html, /配方/);
   assert.match(html, /data-act="book-close"/);
   assert.doesNotMatch(html, /undefined|NaN/);
+  // 本时代算倍率的那条要能看出来，且不跟"没解锁"混在一起
+  assert.match(html, /算倍率/);
 });
 
 test("只要铜锡资源卡到手，就算还没产出也能拿到砖炉图纸", () => {

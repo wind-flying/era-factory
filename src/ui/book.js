@@ -74,7 +74,7 @@ export function bookHtml(state) {
         .map(
           (r) =>
             `<li class="${r.own ? "own" : "locked"}${r.key ? " key" : ""}"><b>${r.name}</b>${r.io ? `<span>${r.io}</span>` : ""}${
-              r.own ? "" : `<em>${strings.book.locked}</em>`
+              r.key ? `<em class="k">${strings.keyMark}</em>` : r.own ? "" : `<em>${strings.book.locked}</em>`
             }</li>`,
         )
         .join("")}</ul>
