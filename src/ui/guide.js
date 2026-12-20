@@ -37,7 +37,7 @@ export function guideFor(state, { hint = "", invalid = false, fail = "", pick = 
     if (state.sel?.kind === "blueprint") {
       const seats = nodeQuota(state, type);
       if (seats) {
-        bits.push(`资源点不花库存，要放在建造范围里，结算时才收进库存。已经放了 ${seats.used} 座，还能放 ${seats.left} 座。`);
+        bits.push(`资源点不花库存，要放在建造范围里，结算时才收进库存；放完觉得不对，结算后也能挪。已经放了 ${seats.used} 座，还能放 ${seats.left} 座。`);
       } else {
         bits.push(`现在建造要花：${costText(buildCost(state, type))}。`);
         const quota = anchorQuota(state, type);
@@ -53,6 +53,10 @@ export function guideFor(state, { hint = "", invalid = false, fail = "", pick = 
   }
 
   let sub = bits.filter(Boolean).join("");
+  // 做出砖、还没炼出青铜：直接把"青铜怎么来"说清楚，别让玩家靠猜
+  if (!sub && (state.producedTotal?.brick || 0) > 0 && !(state.producedTotal?.bronze || 0)) {
+    sub = g.bronzeHint;
+  }
   const note = state.note && strings.notes[state.note];
   if (!sub && note && note !== main) sub = note;
   if (!sub && hint) sub = hint;

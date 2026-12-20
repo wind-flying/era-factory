@@ -850,6 +850,15 @@ export const strings = {
   skip: "跳过动画",
   stock: "库存",
   keyMark: "算倍率",
+  book: {
+    title: "配方",
+    open: "配方",
+    close: "关闭",
+    gather: "采集",
+    craft: "加工",
+    other: "其它",
+    locked: "没解锁",
+  },
   enterEra: "进入",
   marks: {
     stock: "这格有",
@@ -896,6 +905,7 @@ export const strings = {
     incomingSub: (n, count) => `第 ${n} 波 · 来袭 ${count} 只，路上挡一下`,
   },
   guides: {
+    bronzeHint: "青铜 = 铜 + 锡。把铜矿、锡矿各放一座，砖炉摆在它们前面（铜从前面进、锡从侧口进），结算就能炼出来。拿不准就点右上角「配方」。",
     day1: "手上有木头和石头。放到基地旁边，再放农田。结算前都能挪开或收回。",
     place: "点空地来建造。这回合放下、挪过或升级过的，结算前都能再改。扩建点能一层接一层往外接，范围里站了建筑就搬不动了。",
     wave: "结算后，敌人会沿路走向基地。",

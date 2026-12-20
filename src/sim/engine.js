@@ -290,6 +290,7 @@ export function createRun(seed = 1, opts = {}) {
     sel: null,
     producedToday: {},
     producedTotal: {},
+    seenMaterials: [],
     collectedToday: {},
     collectedTotal: {},
     stock: {},
@@ -375,7 +376,7 @@ export function canMove(state, building) {
   if (!def || def.fixed) return false;
   if (def.anchor) return anchorLockReason(state, building) === null;
   if (!building.committed || building.adjusted) return true;
-  if (def.node) return state.era >= (def.node.moveFromEra ?? 99);
+  // 资源点跟普通建筑一样，结算后也能挪。名额仍然限着，摆错不用整局背着。
   return true;
 }
 
@@ -463,6 +464,7 @@ export function canPlace(state, type, x, y, ignoreUid = null) {
  */
 export function sanitizeRun(state) {
   if (!state || !Array.isArray(state.buildings)) return 0;
+  if (!Array.isArray(state.seenMaterials)) state.seenMaterials = [];
   const anchors = anchorsOf(state);
   const trusted = trustedAnchors(state);
   const bad = anchors.filter((b) => !trusted.includes(b));
@@ -1513,8 +1515,14 @@ function computeNote(state) {
  * 上限看 def.node.quota。已经发过的卡不重复发。
  */
 function grantNodes(state, types) {
+  if (!Array.isArray(state.seenMaterials)) state.seenMaterials = [];
   for (const type of types || []) {
-    if (!buildings[type]?.node) continue;
+    const def = buildings[type];
+    if (!def?.node) continue;
+    // 卡一到手就算"见过这种材料"：图纸不再要求先产出，玩家不必冒着放错的风险去试。
+    for (const out of def.node.outs || []) {
+      if (out.material && !state.seenMaterials.includes(out.material)) state.seenMaterials.push(out.material);
+    }
     if (state.blueprints.includes(type)) continue;
     state.blueprints.push(type);
   }
@@ -1560,11 +1568,17 @@ export function choose(state, typeId) {
   return { ok: true };
 }
 
+/** 见过 = 已经产出过，或者这种材料的资源卡已经发到手。 */
+function hasSeen(state, mat) {
+  if ((state.producedTotal[mat] || 0) > 0) return true;
+  return Array.isArray(state.seenMaterials) && state.seenMaterials.includes(mat);
+}
+
 function historicallyReady(state, def) {
   const need = def.offer?.requires || [];
-  if (!need.every((mat) => (state.producedTotal[mat] || 0) > 0)) return false;
+  if (!need.every((mat) => hasSeen(state, mat))) return false;
   const any = def.offer?.requiresAny || [];
-  if (any.length && !any.some((mat) => (state.producedTotal[mat] || 0) > 0)) return false;
+  if (any.length && !any.some((mat) => hasSeen(state, mat))) return false;
   return true;
 }
 

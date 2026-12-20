@@ -329,7 +329,7 @@ test("图纸只在本局产出过所需材料后出现，拆掉产线也不会�
   assert.equal(scoreOffer(state, buildings.kiln) < 0, true);
 });
 
-test("结算前能反复挪和收回，结算后资源点按时代锁定，普通建筑仍可挪", () => {
+test("结算前能反复挪和收回，结算后资源点和普通建筑都还能挪", () => {
   const state = createRun(1, { layout: field });
   const wood = state.buildings.find((b) => b.type === "wood");
   state.sel = { kind: "board", uid: wood.uid };
@@ -342,19 +342,16 @@ test("结算前能反复挪和收回，结算后资源点按时代锁定，普�
   assert.equal(undoPlacement(state).ok, true);
   night(state);
   toPlace(state);
-  assert.equal(canMove(state, wood), false);
+  // 资源点不再锁到下一个时代：摆错随时能挪，名额才是真限制。
+  assert.equal(canMove(state, wood), true);
   const placed = build(state, "hedge", 3, 5);
   night(state);
   toPlace(state);
   assert.equal(canUndo(state, placed), false);
   assert.equal(canMove(state, placed), true);
-  assert.equal(canMove(state, wood), false);
-  state.era = 1;
   assert.equal(canMove(state, wood), true);
   const iron = spawnNode(state, "iron");
   iron.committed = true;
-  assert.equal(canMove(state, iron), false);
-  state.era = 2;
   assert.equal(canMove(state, iron), true);
 });
 
@@ -836,7 +833,7 @@ test("第一次做出青铜后，放置阶段点进入蒸汽时代，煤炭和�
   assert.equal(canMove(state, iron), true);
   night(state);
   toPlace(state);
-  assert.equal(canMove(state, iron), false);
+  assert.equal(canMove(state, iron), true);
   assert.equal(canMove(state, coal), true);
   assert.equal(canMove(state, state.buildings.find((b) => b.type === "wood")), true);
 });

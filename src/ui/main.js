@@ -41,6 +41,7 @@ import {
   upgradeCost,
 } from "../sim/engine.js";
 import { clearGame, isResumable, loadGame, saveGame } from "../sim/save.js";
+import { bookHtml } from "./book.js";
 import { dayLine, popText, raidBanner, tierOf } from "./cinema.js";
 import { guideFor, terrainHint } from "./guide.js";
 import { glyph } from "./glyphs.js";
@@ -89,6 +90,7 @@ let daylineUntil = 0;
 let raidBorn = 0;
 // 数字还在飘的时候先别清场，否则刚跳出来就被下一帧抹掉
 let fxUntil = 0;
+let bookOn = false;
 let pulses = new Map();
 
 function esc(s) {
@@ -116,6 +118,7 @@ function resetView() {
   daylineUntil = 0;
   raidBorn = 0;
   fxUntil = 0;
+  bookOn = false;
   pulses = new Map();
   clearTimeout(popTimer);
 }
@@ -544,6 +547,7 @@ function render() {
       <h1>${esc(strings.title)}</h1>
       <div class="headright">
         <p class="status">${statusHtml()}</p>
+        <button type="button" class="act quiet bookbtn" data-act="book">${esc(strings.book.open)}</button>
         <button type="button" class="act quiet menubtn" data-act="menu">菜单</button>
       </div>
     </header>
@@ -556,6 +560,7 @@ function render() {
     <div class="dock">${dockHtml()}</div>
     ${cardPreviewHtml()}
     ${now < raidUntil ? raidBanner(state, Math.round(now - raidBorn)) : ""}
+    ${bookOn ? bookHtml(state) : ""}
   </div>`;
   const next = measureBoard();
   if (!fitting && (next.tile !== fitted.tile || next.gap !== fitted.gap)) {
@@ -733,6 +738,16 @@ function onTile(x, y) {
 }
 
 function onAct(act) {
+  if (act === "book") {
+    bookOn = !bookOn;
+    render();
+    return;
+  }
+  if (act === "book-close") {
+    bookOn = false;
+    render();
+    return;
+  }
   if (act === "start") onStart();
   else if (act === "menu") {
     persist();
