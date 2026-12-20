@@ -16,26 +16,49 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Apply, commit, push, deploy
+      - name: Apply patch
+        continue-on-error: true
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -e
-          if [ -f apply.patch.url ]; then
-            curl -fsSL "$(cat apply.patch.url)" -o /tmp/change.b64
+          set -euo pipefail
+          {
+            echo "== start $(date -u)"
+            if [ -f apply.patch.url ]; then
+              url="$(cat apply.patch.url)"
+              echo "url=$url"
+              curl -fsSL "$url" -o /tmp/change.b64
+              echo "download $(wc -c < /tmp/change.b64) bytes"
+            elif ls apply.part.* >/dev/null 2>&1; then
+              cat $(ls apply.part.* | sort -V) > /tmp/change.b64
+              echo "parts $(wc -c < /tmp/change.b64) bytes"
+            else
+              cp apply.patch.gz.b64 /tmp/change.b64
+            fi
             base64 -d /tmp/change.b64 | gunzip > /tmp/change.patch
-          elif ls apply.part.* >/dev/null 2>&1; then
-            cat $(ls apply.part.* | sort -V) | base64 -d | gunzip > /tmp/change.patch
-          else
-            base64 -d apply.patch.gz.b64 | gunzip > /tmp/change.patch
-          fi
-          git apply --index /tmp/change.patch
-          msg=$(cat apply.message 2>/dev/null || echo "应用补丁")
-          git rm -q --cached apply.patch.gz.b64 2>/dev/null || true
-          rm -f apply.patch.gz.b64 apply.patch.url apply.part.* apply.message /tmp/change.patch /tmp/change.b64
-          git config user.name "Wang Shenghao"
-          git config user.email "43884484+wind-flying@users.noreply.github.com"
-          git add -A
-          git commit -q -m "$msg"
-          git push origin HEAD:main
-          gh workflow run pages.yml --ref main
+            echo "patch $(wc -c < /tmp/change.patch) bytes"
+            git apply --index /tmp/change.patch
+            echo "applied"
+            msg="$(cat apply.message 2>/dev/null || echo '应用补丁')"
+            git rm -q --cached apply.patch.gz.b64 2>/dev/null || true
+            rm -f apply.patch.gz.b64 apply.patch.url apply.part.* apply.message
+            git config user.name "Wang Shenghao"
+            git config user.email "43884484+wind-flying@users.noreply.github.com"
+            git add -A
+            git commit -q -m "$msg"
+            git push origin HEAD:main
+            echo "pushed"
+            gh workflow run pages.yml --ref main || true
+          } > apply.log 2>&1
+          cat apply.log
+      - name: Report result
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          { echo "job_status=${{ job.status }}"; echo "---"; tail -n 60 apply.log 2>/dev/null || true; } > apply.status.txt
+          git add -f apply.log apply.status.txt || true
+          git -c user.name="Wang Shenghao" -c user.email="43884484+wind-flying@users.noreply.github.com" commit -q -m "chore: apply status" || true
+          git pull --rebase origin main || true
+          git push origin HEAD:main || true
