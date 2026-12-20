@@ -1,13 +1,44 @@
 /**
- * 结算播片。每过一天先放一张收成卡，数字一行一行砸出来，
- * 敌人来袭时压一条横幅，最后再落一张当日结算卡。
- * 只做表现，不改对局状态。
+ * 过回合的表现层：逐座建筑跳数字、当日结算短条、来袭横幅。
+ * 只拼文案和片段，不改对局状态。
  */
-import { buildings, materials, strings } from "../data/content.js";
+import { materials, strings } from "../data/content.js";
 
-const ORDER = ["wood", "stone", "clay", "sand", "gravel", "copper", "tin", "iron", "coal", "oil", "steel", "aluminium"];
+/**
+ * 资源分档。数字只按这几档上色，不按十八种材料各来一色，
+ * 否则画面会变成调色盘，玩家反而看不出哪个是这一代的关键材料。
+ */
+const TIER = {
+  food: "raw",
+  wood: "raw",
+  stone: "raw",
+  clay: "raw",
+  sand: "raw",
+  gravel: "raw",
+  copper: "raw",
+  tin: "raw",
+  iron: "raw",
+  coal: "raw",
+  oil: "raw",
+  brick: "made",
+  steel: "made",
+  aluminum: "made",
+  bronze: "mix",
+  stainless: "mix",
+  polyethylene: "new",
+  pvc: "new",
+};
 
-/** 拿一天的库存变化算收成。正数是进账，负数是消耗。 */
+export function tierOf(material) {
+  return TIER[material] || "made";
+}
+
+/** 一座建筑跳出来的那个数。名字交给格子里的图标，数字只管大、只管理解成"多了多少"。 */
+export function popText(amount) {
+  return amount > 0 ? `+${amount}` : `${amount}`;
+}
+
+/** 一天的库存变化，进账在前、多的在前，方便一行写完。 */
 export function diffStock(before, after) {
   const out = [];
   const keys = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
@@ -16,90 +47,24 @@ export function diffStock(before, after) {
     if (!delta) continue;
     out.push({ material: key, name: materials[key]?.name || key, amount: delta });
   }
-  out.sort((a, b) => {
-    const ia = ORDER.indexOf(a.material);
-    const ib = ORDER.indexOf(b.material);
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-  });
+  out.sort((a, b) => b.amount - a.amount);
   return out;
 }
 
-/** 结算卡上的几行字。纯函数，方便测。 */
-export function settleRows(state, stats = {}) {
-  const gains = diffStock(stats.before || {}, state.stock || {});
-  const rows = [];
-  const up = gains.filter((g) => g.amount > 0);
-  const down = gains.filter((g) => g.amount < 0);
-
-  rows.push({
-    label: strings.settle.income,
-    value: up.length ? up.map((g) => `${g.name} +${g.amount}`).join(" · ") : strings.settle.nothing,
-    tone: up.length ? "good" : "flat",
-  });
-
-  if (down.length) {
-    rows.push({
-      label: strings.settle.spend,
-      value: down.map((g) => `${g.name} ${g.amount}`).join(" · "),
-      tone: "flat",
-    });
-  }
-
+/**
+ * 当日结算短条：一天结束贴着盘面滚一行字，不挡操作、不盖棋盘。
+ * 素材多的时候只报前三项，其余折成"等 N 项"，避免这条越来越长。
+ */
+export function dayLine(state, stats = {}) {
+  const gains = diffStock(stats.before || {}, state.stock || {}).filter((g) => g.amount > 0);
+  const head = strings.settle.day(stats.day ?? state.day);
+  const bits = gains.slice(0, 3).map((g) => `${g.name} +${g.amount}`);
+  if (gains.length > 3) bits.push(strings.settle.more(gains.length - 3));
+  if (!bits.length) bits.push(strings.settle.nothing);
   const hpBefore = typeof stats.hpBefore === "number" ? stats.hpBefore : state.coreHp;
   const lost = hpBefore - state.coreHp;
-  rows.push({
-    label: strings.settle.core,
-    value: lost > 0 ? `${strings.settle.hurt}${lost} · ${strings.settle.left}${state.coreHp}` : `${strings.settle.safe} · ${strings.settle.left}${state.coreHp}`,
-    tone: lost > 0 ? "bad" : "good",
-  });
-
-  const wave = state.wave?.count || 0;
-  rows.push({
-    label: strings.settle.raid,
-    value: wave
-      ? `${strings.settle.incomingShort}${wave} · ${stats.kills ? `${strings.settle.kill}${stats.kills}` : strings.settle.broke}`
-      : strings.settle.noRaid,
-    tone: stats.kills ? "good" : wave ? "bad" : "flat",
-  });
-
-  if (state.starvedToday) {
-    rows.push({ label: strings.settle.starve, value: strings.settle.starveText(state.starvedToday), tone: "bad" });
-  }
-  return rows;
-}
-
-function rowHtml(row, i) {
-  return `<li class="srow ${row.tone}" style="--i:${i}"><span class="slabel">${row.label}</span><span class="svalue">${row.value}</span></li>`;
-}
-
-/** 收成卡：一天开始，把今天的进账一行一行砸出来。 */
-export function gainCard(state, stats = {}) {
-  const gains = diffStock(stats.before || {}, state.stock || {}).filter((g) => g.amount > 0);
-  const rows = gains.length
-    ? gains.map((g, i) => `<li class="grow" style="--i:${i}"><span class="gname">${g.name}</span><span class="gnum">+${g.amount}</span></li>`).join("")
-    : `<li class="grow empty" style="--i:0"><span class="gname">${strings.settle.nothing}</span></li>`;
-  const day = stats.day ?? state.day;
-  const mult = stats.mult ?? state.morningMult;
-  return `<div class="cine-card gain" data-cutin="gain">
-    <p class="ckicker">${strings.settle.day(day)}</p>
-    <p class="cmult">${strings.settle.mult(mult)}</p>
-    <ul class="grows">${rows}</ul>
-    <p class="chint">${strings.settle.tap}</p>
-  </div>`;
-}
-
-/** 结算卡：这一天收了多少、掉了多少血、来了几波。 */
-export function reportCard(state, stats = {}) {
-  const rows = settleRows(state, stats);
-  const picks = (state.offers || []).filter((o) => buildings[o.type]).slice(0, 3).map((o) => buildings[o.type].name);
-  const offers = picks.length ? `<p class="coffer">${strings.settle.offer}${picks.join("、")}</p>` : "";
-  const day = stats.day ?? state.day;
-  return `<div class="cine-card report" data-cutin="report">
-    <p class="ckicker">${strings.settle.reportDay(day)}</p>
-    <ul class="srows">${rows.map(rowHtml).join("")}</ul>
-    ${offers}
-    <button type="button" class="act" data-act="cutin-go">${strings.settle.go}</button>
-  </div>`;
+  bits.push(lost > 0 ? `${strings.settle.hurt}${lost} · ${strings.settle.left}${state.coreHp}` : `${strings.settle.left}${state.coreHp}`);
+  return { head, body: bits.join(" · "), tone: lost > 0 ? "bad" : "good" };
 }
 
 /** 敌人来袭的横幅，不挡操作，自己会走。 */

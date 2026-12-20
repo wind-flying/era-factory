@@ -41,7 +41,7 @@ import {
   upgradeCost,
 } from "../sim/engine.js";
 import { clearGame, isResumable, loadGame, saveGame } from "../sim/save.js";
-import { gainCard, raidBanner, reportCard } from "./cinema.js";
+import { dayLine, popText, raidBanner, tierOf } from "./cinema.js";
 import { guideFor, terrainHint } from "./guide.js";
 import { glyph } from "./glyphs.js";
 import { menuHtml } from "./menu.js";
@@ -79,12 +79,14 @@ let choicePick = null;
 let floats = [];
 let shots = [];
 let shaking = false;
-// 结算播片：一张收成卡、一条来袭横幅、一张结算卡。
-let cutin = null;
-let cutinTimer = 0;
-let cutinSkip = false;
+// 过回合的表现：逐座跳数字、当日结算短条、来袭横幅。
+let popTimer = 0;
 let raidUntil = 0;
 let stats = null;
+let dayline = null;
+let daylineUntil = 0;
+// 数字还在飘的时候先别清场，否则刚跳出来就被下一帧抹掉
+let fxUntil = 0;
 let pulses = new Map();
 
 function esc(s) {
@@ -105,12 +107,13 @@ function resetView() {
   floats = [];
   shots = [];
   shaking = false;
-  cutin = null;
-  cutinSkip = false;
   raidUntil = 0;
   stats = null;
+  dayline = null;
+  daylineUntil = 0;
+  fxUntil = 0;
   pulses = new Map();
-  clearTimeout(cutinTimer);
+  clearTimeout(popTimer);
 }
 
 function boot(seed) {
@@ -162,6 +165,7 @@ function persist() {
 function stop() {
   clearTimeout(timer);
   timer = 0;
+  clearTimeout(popTimer);
 }
 
 function narrow() {
@@ -412,8 +416,11 @@ function overlay(tile, gap) {
   const risen = floats
     .map((f) => {
       const left = (f.x - origin.minX) * stepPx + tile / 2;
-      const top = (f.y - origin.minY) * stepPx + 8;
-      return `<span class="float ${f.kind}" style="left:${left}px;top:${top}px">${esc(f.text)}</span>`;
+      const pop = f.kind.startsWith("pop");
+      // 数字压在格子上方一点，跟着格子大小走，缩放后也不至于糊成一团
+      const top = (f.y - origin.minY) * stepPx + (pop ? tile * 0.1 : 8);
+      const size = pop ? `;font-size:${Math.max(16, Math.round(tile * 0.56))}px` : "";
+      return `<span class="float ${f.kind}" style="left:${left}px;top:${top}px${size}">${esc(f.text)}</span>`;
     })
     .join("");
   if (!beams && !risen) return "";
@@ -421,12 +428,23 @@ function overlay(tile, gap) {
 }
 
 function statusHtml() {
-  const bits = [`第${state.day}天`, eras[state.era].name];
-  bits.push(`<b>今天 ${state.morningMult} 倍</b>`);
+  return [`第${state.day}天`, eras[state.era].name, `<b>今天 ${state.morningMult} 倍</b>`].join('<i class="dot">·</i>');
+}
+
+/**
+ * 库存单独一条：高度固定、横向滚动。
+ * 材料会一路涨到十几种，塞进顶栏会把下面全都顶得上下乱跳。
+ */
+function stockBarHtml() {
   const stock = stockSummary(state);
-  const stockBits = STOCK_ORDER.filter((m) => stock[m]).map((m) => `${materials[m].name} ${stock[m]}`);
-  bits.push(`${strings.stock} ${stockBits.length ? stockBits.join(" ") : "空"}`);
-  return bits.join('<i class="dot">·</i>');
+  const keys = STOCK_ORDER.filter((m) => stock[m]);
+  const key = eras[state.era].keyMaterial;
+  const chips = keys
+    .map((m) => `<span class="mat t-${tierOf(m)}${m === key ? " key" : ""}"><i>${esc(materials[m].name)}</i><b>${stock[m]}</b>${m === key ? `<em>${esc(strings.keyMark)}</em>` : ""}</span>`)
+    .join("");
+  return `<div class="stockbar" aria-label="${esc(strings.stock)}">${
+    chips || `<span class="mat empty">${esc(strings.stock)} 空</span>`
+  }</div>`;
 }
 
 function chip(type) {
@@ -490,7 +508,7 @@ function render() {
     return;
   }
   const now = performance.now();
-  if (state.phase === "work" || state.phase === "combat" || cutin) floats = floats.filter((f) => now - f.born < 460);
+  if (state.phase === "work" || state.phase === "combat" || now < daylineUntil || now < fxUntil) floats = floats.filter((f) => now - f.born < 720);
   else {
     floats = [];
     shots = [];
@@ -520,15 +538,15 @@ function render() {
         <button type="button" class="act quiet menubtn" data-act="menu">菜单</button>
       </div>
     </header>
+    ${stockBarHtml()}
     <div class="guidebox ${state.phase}">
       <p class="guide">${esc(guide.main)}</p>
       ${guide.sub ? `<p class="sub">${esc(guide.sub)}</p>` : ""}
     </div>
-    <div class="stage"><div class="frame"><div class="play${shaking ? " shake" : ""}" style="transform:translate(${view.x}px,${view.y}px) scale(${view.scale})"><div class="board" style="--tile:${m.tile}px;--gap:${m.gap}px;--w:${bounds.w};--h:${bounds.h}">${tiles}</div>${overlay(m.tile, m.gap)}</div></div></div>
+    <div class="stage"><div class="frame"><div class="play${shaking ? " shake" : ""}" style="transform:translate(${view.x}px,${view.y}px) scale(${view.scale})"><div class="board" style="--tile:${m.tile}px;--gap:${m.gap}px;--w:${bounds.w};--h:${bounds.h}">${tiles}</div>${overlay(m.tile, m.gap)}</div></div>${now < daylineUntil && dayline ? `<div class="dayline ${dayline.tone}"><b>${esc(dayline.head)}</b><span>${esc(dayline.body)}</span></div>` : ""}</div>
     <div class="dock">${dockHtml()}</div>
     ${cardPreviewHtml()}
     ${now < raidUntil ? raidBanner(state) : ""}
-    ${cutin ? `<div class="cine" data-act="cutin-go">${cutin.kind === "gain" ? gainCard(state, stats || {}) : reportCard(state, stats || {})}</div>` : ""}
   </div>`;
   const next = measureBoard();
   if (!fitting && (next.tile !== fitted.tile || next.gap !== fitted.gap)) {
@@ -543,21 +561,60 @@ function render() {
   }
 }
 
-function pushFloats(events, born, nth = 0) {
+/** 伤害、缺粮这类浮字照旧当场出来；产出数字另走"逐座跳"的队列。 */
+function pushFloats(events, born) {
   shots = events.filter((e) => e.type === "shot");
   shaking = events.some((e) => e.type === "core");
   for (const e of events) {
-    if (e.type === "produce" && e.amount > 0) {
-      const name = materials[e.material]?.name || "";
-      floats.push({ x: e.x, y: e.y, text: `+${e.amount}${name}`, kind: e.batch ? "batch" : "produce", born: born + (nth++ || 0) * 80 });
-    } else if (e.type === "starve") floats.push({ x: e.x, y: e.y, text: strings.notes.food, kind: "warn", born });
+    if (e.type === "starve") floats.push({ x: e.x, y: e.y, text: strings.notes.food, kind: "warn", born });
     else if (e.type === "path" || e.type === "core") floats.push({ x: e.x, y: e.y, text: `-${e.amount}`, kind: "hurt", born });
   }
 }
 
+/**
+ * 逐座跳数字：一座一座来，数字先大后收，然后散掉。
+ * 用一次不长的排队换节奏，别让十几座建筑的数字一帧内糊在一起。
+ */
+function playPops(items, done) {
+  stop();
+  clearTimeout(popTimer);
+  const gap = items.length > 14 ? 80 : items.length > 8 ? 110 : 160;
+  let i = 0;
+  const next = () => {
+    if (i >= items.length) {
+      done();
+      return;
+    }
+    const e = items[i++];
+    const born = performance.now();
+    pulses.set(e.uid, born + 380);
+    fxUntil = born + 760;
+    floats.push({ x: e.x, y: e.y, text: popText(e.amount), kind: `pop t-${tierOf(e.material)}`, born });
+    play("tick");
+    render();
+    popTimer = setTimeout(next, gap);
+  };
+  next();
+}
+
+/** 一天结束的那条短字：贴着盘面滚一下就走，不挡操作也不盖棋盘。 */
+function showDayLine() {
+  // 等最后那个数字收完，再滚结算短条
+  const wait = Math.max(0, fxUntil - performance.now()) + 40;
+  if (wait > 0) {
+    clearTimeout(popTimer);
+    popTimer = setTimeout(showDayLine, wait);
+    return;
+  }
+  dayline = dayLine(state, stats || {});
+  daylineUntil = performance.now() + 2200;
+  clearTimeout(popTimer);
+  popTimer = setTimeout(() => render(), 2260);
+  render();
+}
+
 function tickLoop() {
   stop();
-  if (cutin) return;
   if (state.phase !== "work" && state.phase !== "combat") {
     render();
     return;
@@ -566,83 +623,37 @@ function tickLoop() {
   const prevEra = state.era;
   const events = step(state);
   const born = performance.now();
-  // 产出逐座亮一下，数字错开砸出来，才有收成的节奏感
-  let nth = 0;
-  for (const e of events) {
-    if (e.type !== "produce" || !e.uid) continue;
-    pulses.set(e.uid, born + 420);
-  }
-  pushFloats(events, born, nth);
+  pushFloats(events, born);
   if (state.era !== prevEra) play("era");
   if (events.some((e) => e.type === "shot")) play("shot");
   if (events.some((e) => e.type === "core" || e.type === "path")) play("hurt");
   if (events.some((e) => e.type === "dead") && state.phase === "combat") play("undo");
-  if (stats) stats.kills += events.filter((e) => e.type === "dead").length;
   if (state.phase !== prev) {
     if (state.phase === "choice" || state.phase === "offer") play("unlock");
     else if (state.phase === "win") play("win");
     else if (state.phase === "lose") play("lose");
   }
+  // 开工转战斗：把今天的维护消耗标出来，然后压一条来袭横幅
   if (prev === "work" && state.phase === "combat") {
+    raidUntil = performance.now() + 1600;
     for (const b of state.buildings) {
-      if (b.upkeepTaken) floats.push({ x: b.x, y: b.y, text: `消耗${b.upkeepTaken}`, kind: "hurt", born });
+      if (b.upkeepTaken) floats.push({ x: b.x, y: b.y, text: `-${b.upkeepTaken}`, kind: "hurt", born });
     }
   }
   render();
-  const dayOver = state.phase !== "work" && state.phase !== "combat";
-  // 收成先放，敌人后打，最后落结算卡
-  if ((prev === "work" && state.phase === "combat") || dayOver) {
-    if (!stats) stats = { day: state.day, mult: state.morningMult, before: {}, hpBefore: state.coreHp, kills: 0 };
-    if (!stats.gainShown) {
-      stats.gainShown = true;
-      if (dayOver) stats.reportAfter = true;
-      else raidUntil = performance.now() + 1500;
+  const pops = events.filter((e) => e.type === "produce" && e.amount > 0 && e.uid);
+  const after = () => {
+    if (state.phase !== "work" && state.phase !== "combat") {
       persist();
-      openCutin("gain", fast ? 650 : 1650);
+      showDayLine();
       return;
     }
-  }
-  if (dayOver) {
     persist();
-    openCutin("report", 0);
-    return;
-  }
-  persist();
-  if (state.phase === "work" || state.phase === "combat") {
     const delay = fast ? 40 : state.phase === "combat" ? 240 : 200;
     timer = setTimeout(tickLoop, delay);
-  }
-}
-
-/** 播片的一屏。autoMs 是自动放行的时长，0 表示等玩家点。 */
-function openCutin(kind, autoMs = 0) {
-  stop();
-  cutin = { kind };
-  render();
-  clearTimeout(cutinTimer);
-  if (autoMs) cutinTimer = setTimeout(closeCutin, autoMs);
-}
-
-function closeCutin() {
-  if (!cutin) return;
-  const wasReport = cutin.kind === "report";
-  cutin = null;
-  clearTimeout(cutinTimer);
-  if (wasReport) raidUntil = 0;
-  render();
-  if (stats?.reportAfter) {
-    stats.reportAfter = false;
-    openCutin("report", 0);
-    return;
-  }
-  if (state.phase === "work" || state.phase === "combat") {
-    timer = setTimeout(tickLoop, 120);
-    return;
-  }
-  if (wasReport) {
-    cutinSkip = false;
-    persist();
-  }
+  };
+  if (pops.length && !fast) playPops(pops, after);
+  else after();
 }
 
 function onStart() {
@@ -652,9 +663,9 @@ function onStart() {
     mult: state.morningMult,
     before: { ...state.stock },
     hpBefore: state.coreHp,
-    kills: 0,
   };
-  cutinSkip = false;
+  dayline = null;
+  daylineUntil = 0;
   if (!beginWork(state).ok) return;
   play("settle");
   tickLoop();
@@ -711,10 +722,6 @@ function onTile(x, y) {
 }
 
 function onAct(act) {
-  if (act === "cutin-go") {
-    closeCutin();
-    return;
-  }
   if (act === "start") onStart();
   else if (act === "menu") {
     persist();
@@ -742,9 +749,7 @@ function onAct(act) {
     render();
   } else if (act === "skip") {
     stop();
-    clearTimeout(cutinTimer);
-    cutin = null;
-    cutinSkip = true;
+    clearTimeout(popTimer);
     const prev = state.phase;
     const prevEra = state.era;
     const events = [];
@@ -758,9 +763,8 @@ function onAct(act) {
     if (state.phase !== prev && (state.phase === "choice" || state.phase === "offer")) play("unlock");
     else if (state.phase === "win") play("win");
     else if (state.phase === "lose") play("lose");
-    render();
-    cutinSkip = false;
-    openCutin("report", 0);
+    persist();
+    showDayLine();
     return;
   } else if (act === "unlock") {
     if (choicePick && chooseOffer(state, choicePick).ok) {

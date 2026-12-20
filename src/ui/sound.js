@@ -81,6 +81,9 @@ const voices = {
   undo() {
     tone(300, { dur: 0.09, type: "square", gain: 0.035, to: 200 });
   },
+  tick() {
+    tone(760, { dur: 0.055, type: "triangle", gain: 0.028, to: 980 });
+  },
   settle() {
     tone(520, { dur: 0.1, type: "triangle", gain: 0.035 });
     tone(780, { at: 0.06, dur: 0.1, type: "triangle", gain: 0.03 });

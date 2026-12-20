@@ -4,7 +4,7 @@
  */
 
 /** 界面上显示的版本号。改到能看出差别的时候手动加。 */
-export const BUILD = "1.0";
+export const BUILD = "0.10";
 
 export const materials = {
   food: { name: "粮食" },
@@ -849,6 +849,7 @@ export const strings = {
   slow: "正常速度",
   skip: "跳过动画",
   stock: "库存",
+  keyMark: "算倍率",
   enterEra: "进入",
   marks: {
     stock: "这格有",
@@ -874,6 +875,7 @@ export const strings = {
     reportDay: (n) => `第 ${n} 天 · 结算`,
     mult: (m) => (m > 1 ? `今天 ${m} 倍` : `今天 ${m} 倍`),
     tap: "点一下继续",
+    more: (n) => `等 ${n} 项`,
     income: "收成",
     spend: "消耗",
     nothing: "今天没有进账",
