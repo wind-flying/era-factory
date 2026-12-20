@@ -41,6 +41,7 @@ import {
   upgradeCost,
 } from "../sim/engine.js";
 import { clearGame, isResumable, loadGame, saveGame } from "../sim/save.js";
+import { gainCard, raidBanner, reportCard } from "./cinema.js";
 import { guideFor, terrainHint } from "./guide.js";
 import { glyph } from "./glyphs.js";
 import { menuHtml } from "./menu.js";
@@ -78,6 +79,13 @@ let choicePick = null;
 let floats = [];
 let shots = [];
 let shaking = false;
+// 结算播片：一张收成卡、一条来袭横幅、一张结算卡。
+let cutin = null;
+let cutinTimer = 0;
+let cutinSkip = false;
+let raidUntil = 0;
+let stats = null;
+let pulses = new Map();
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -97,6 +105,12 @@ function resetView() {
   floats = [];
   shots = [];
   shaking = false;
+  cutin = null;
+  cutinSkip = false;
+  raidUntil = 0;
+  stats = null;
+  pulses = new Map();
+  clearTimeout(cutinTimer);
 }
 
 function boot(seed) {
@@ -333,6 +347,7 @@ function tileHtml(x, y, aim) {
     return `<div class="tile hidden" data-x="${x}" data-y="${y}" aria-hidden="true"></div>`;
   }
   classes.push("zone");
+  if (b && (pulses.get(b.uid) || 0) > performance.now()) classes.push("pop");
   if (state.phase === "place" && b && !buildings[b.type].fixed) {
     const mark = moveMark(b);
     if (mark === strings.marks.locked) classes.push("locked");
@@ -475,7 +490,7 @@ function render() {
     return;
   }
   const now = performance.now();
-  if (state.phase === "work" || state.phase === "combat") floats = floats.filter((f) => now - f.born < 460);
+  if (state.phase === "work" || state.phase === "combat" || cutin) floats = floats.filter((f) => now - f.born < 460);
   else {
     floats = [];
     shots = [];
@@ -512,6 +527,8 @@ function render() {
     <div class="stage"><div class="frame"><div class="play${shaking ? " shake" : ""}" style="transform:translate(${view.x}px,${view.y}px) scale(${view.scale})"><div class="board" style="--tile:${m.tile}px;--gap:${m.gap}px;--w:${bounds.w};--h:${bounds.h}">${tiles}</div>${overlay(m.tile, m.gap)}</div></div></div>
     <div class="dock">${dockHtml()}</div>
     ${cardPreviewHtml()}
+    ${now < raidUntil ? raidBanner(state) : ""}
+    ${cutin ? `<div class="cine" data-act="cutin-go">${cutin.kind === "gain" ? gainCard(state, stats || {}) : reportCard(state, stats || {})}</div>` : ""}
   </div>`;
   const next = measureBoard();
   if (!fitting && (next.tile !== fitted.tile || next.gap !== fitted.gap)) {
@@ -526,13 +543,13 @@ function render() {
   }
 }
 
-function pushFloats(events, born) {
+function pushFloats(events, born, nth = 0) {
   shots = events.filter((e) => e.type === "shot");
   shaking = events.some((e) => e.type === "core");
   for (const e of events) {
     if (e.type === "produce" && e.amount > 0) {
       const name = materials[e.material]?.name || "";
-      floats.push({ x: e.x, y: e.y, text: `+${e.amount}${name}`, kind: e.batch ? "batch" : "produce", born });
+      floats.push({ x: e.x, y: e.y, text: `+${e.amount}${name}`, kind: e.batch ? "batch" : "produce", born: born + (nth++ || 0) * 80 });
     } else if (e.type === "starve") floats.push({ x: e.x, y: e.y, text: strings.notes.food, kind: "warn", born });
     else if (e.type === "path" || e.type === "core") floats.push({ x: e.x, y: e.y, text: `-${e.amount}`, kind: "hurt", born });
   }
@@ -540,6 +557,7 @@ function pushFloats(events, born) {
 
 function tickLoop() {
   stop();
+  if (cutin) return;
   if (state.phase !== "work" && state.phase !== "combat") {
     render();
     return;
@@ -548,10 +566,18 @@ function tickLoop() {
   const prevEra = state.era;
   const events = step(state);
   const born = performance.now();
-  pushFloats(events, born);
+  // 产出逐座亮一下，数字错开砸出来，才有收成的节奏感
+  let nth = 0;
+  for (const e of events) {
+    if (e.type !== "produce" || !e.uid) continue;
+    pulses.set(e.uid, born + 420);
+  }
+  pushFloats(events, born, nth);
   if (state.era !== prevEra) play("era");
   if (events.some((e) => e.type === "shot")) play("shot");
   if (events.some((e) => e.type === "core" || e.type === "path")) play("hurt");
+  if (events.some((e) => e.type === "dead") && state.phase === "combat") play("undo");
+  if (stats) stats.kills += events.filter((e) => e.type === "dead").length;
   if (state.phase !== prev) {
     if (state.phase === "choice" || state.phase === "offer") play("unlock");
     else if (state.phase === "win") play("win");
@@ -563,15 +589,72 @@ function tickLoop() {
     }
   }
   render();
+  const dayOver = state.phase !== "work" && state.phase !== "combat";
+  // 收成先放，敌人后打，最后落结算卡
+  if ((prev === "work" && state.phase === "combat") || dayOver) {
+    if (!stats) stats = { day: state.day, mult: state.morningMult, before: {}, hpBefore: state.coreHp, kills: 0 };
+    if (!stats.gainShown) {
+      stats.gainShown = true;
+      if (dayOver) stats.reportAfter = true;
+      else raidUntil = performance.now() + 1500;
+      persist();
+      openCutin("gain", fast ? 650 : 1650);
+      return;
+    }
+  }
+  if (dayOver) {
+    persist();
+    openCutin("report", 0);
+    return;
+  }
   persist();
   if (state.phase === "work" || state.phase === "combat") {
-    const delay = fast ? 40 : state.phase === "combat" ? 280 : 180;
+    const delay = fast ? 40 : state.phase === "combat" ? 240 : 200;
     timer = setTimeout(tickLoop, delay);
+  }
+}
+
+/** 播片的一屏。autoMs 是自动放行的时长，0 表示等玩家点。 */
+function openCutin(kind, autoMs = 0) {
+  stop();
+  cutin = { kind };
+  render();
+  clearTimeout(cutinTimer);
+  if (autoMs) cutinTimer = setTimeout(closeCutin, autoMs);
+}
+
+function closeCutin() {
+  if (!cutin) return;
+  const wasReport = cutin.kind === "report";
+  cutin = null;
+  clearTimeout(cutinTimer);
+  if (wasReport) raidUntil = 0;
+  render();
+  if (stats?.reportAfter) {
+    stats.reportAfter = false;
+    openCutin("report", 0);
+    return;
+  }
+  if (state.phase === "work" || state.phase === "combat") {
+    timer = setTimeout(tickLoop, 120);
+    return;
+  }
+  if (wasReport) {
+    cutinSkip = false;
+    persist();
   }
 }
 
 function onStart() {
   if (state.phase !== "place") return;
+  stats = {
+    day: state.day,
+    mult: state.morningMult,
+    before: { ...state.stock },
+    hpBefore: state.coreHp,
+    kills: 0,
+  };
+  cutinSkip = false;
   if (!beginWork(state).ok) return;
   play("settle");
   tickLoop();
@@ -628,6 +711,10 @@ function onTile(x, y) {
 }
 
 function onAct(act) {
+  if (act === "cutin-go") {
+    closeCutin();
+    return;
+  }
   if (act === "start") onStart();
   else if (act === "menu") {
     persist();
@@ -655,14 +742,26 @@ function onAct(act) {
     render();
   } else if (act === "skip") {
     stop();
+    clearTimeout(cutinTimer);
+    cutin = null;
+    cutinSkip = true;
     const prev = state.phase;
     const prevEra = state.era;
-    resolveUntilDecision(state);
+    const events = [];
+    while ((state.phase === "work" || state.phase === "combat") && events.length < 4000) {
+      for (const e of step(state)) {
+        events.push(e);
+        if (stats && e.type === "dead") stats.kills += 1;
+      }
+    }
     if (state.era !== prevEra) play("era");
     if (state.phase !== prev && (state.phase === "choice" || state.phase === "offer")) play("unlock");
     else if (state.phase === "win") play("win");
     else if (state.phase === "lose") play("lose");
     render();
+    cutinSkip = false;
+    openCutin("report", 0);
+    return;
   } else if (act === "unlock") {
     if (choicePick && chooseOffer(state, choicePick).ok) {
       play("unlock");

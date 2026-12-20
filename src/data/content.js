@@ -4,7 +4,7 @@
  */
 
 /** 界面上显示的版本号。改到能看出差别的时候手动加。 */
-export const BUILD = "0.9";
+export const BUILD = "1.0";
 
 export const materials = {
   food: { name: "粮食" },
@@ -868,6 +868,30 @@ export const strings = {
     win: "同一天收进库存的不锈钢达到 12、聚氯乙烯达到 8，基地还在。",
     coreLow: "基地被攻破了。今天的倍率低，哨塔射击次数少。",
     core: "基地被攻破了。路上的敌人打到了基地。",
+  },
+  settle: {
+    day: (n) => `第 ${n} 天`,
+    reportDay: (n) => `第 ${n} 天 · 结算`,
+    mult: (m) => (m > 1 ? `今天 ${m} 倍` : `今天 ${m} 倍`),
+    tap: "点一下继续",
+    income: "收成",
+    spend: "消耗",
+    nothing: "今天没有进账",
+    core: "基地",
+    hurt: "挨了 ",
+    left: "剩 ",
+    safe: "没事",
+    raid: "来敌",
+    incomingShort: "来袭 ",
+    broke: "路上没挡住",
+    kill: "路上打掉 ",
+    noRaid: "今天没人来",
+    starve: "缺粮",
+    starveText: (n) => `${n} 座工坊没有开工`,
+    offer: "可选图纸：",
+    go: "继续",
+    incoming: "敌人来袭",
+    incomingSub: (n, count) => `第 ${n} 波 · 来袭 ${count} 只，路上挡一下`,
   },
   guides: {
     day1: "手上有木头和石头。放到基地旁边，再放农田。结算前都能挪开或收回。",
