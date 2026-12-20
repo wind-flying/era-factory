@@ -862,7 +862,7 @@ app.addEventListener("click", (e) => {
     return;
   }
   // 面板里的空白处点了不关，只有背景和「关闭」按钮关
-  if (e.target.closest(".bookpanel") && !e.target.closest("[data-act='book-close']")) return;
+  if (e.target.closest(".bookpanel") && !e.target.closest("button[data-act='book-close']")) return;
   const act = e.target.closest("[data-act]");
   if (act) {
     if (act.disabled) return;
@@ -1008,6 +1008,11 @@ document.addEventListener("keydown", (e) => {
   }
   if (!state) return;
   if (e.key === "Escape") {
+    if (bookOn) {
+      bookOn = false;
+      render();
+      return;
+    }
     persist();
     showMenu();
     return;
