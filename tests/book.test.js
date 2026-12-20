@@ -51,6 +51,9 @@ test("图鉴 HTML 可点关闭，且不出现 undefined", () => {
   assert.doesNotMatch(html, /undefined|NaN/);
   // 本时代算倍率的那条要能看出来，且不跟"没解锁"混在一起
   assert.match(html, /算倍率/);
+  // 倍率要在图鉴里说清楚，不能只留一个"1 倍"的标签
+  assert.match(html, /倍率：砖 每 6 个多 1 倍，最多 2 倍/);
+  assert.doesNotMatch(html, /\{key\}|\{step\}|\{cap\}|\{now\}/);
 });
 
 test("只要铜锡资源卡到手，就算还没产出也能拿到砖炉图纸", () => {

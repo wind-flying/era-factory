@@ -5,6 +5,8 @@
  */
 import { buildingBrief, buildings, eras, materials, strings } from "../data/content.js";
 
+const esc = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 function matName(id) {
   return materials[id]?.name || id;
 }
@@ -65,6 +67,17 @@ export function bookGroups(state) {
   ];
 }
 
+/** 倍率一句话说清：哪种材料、多少个加一倍、上限多少。 */
+function noteText(state) {
+  const economy = eras[state.era].economy || {};
+  const key = matName(eras[state.era].keyMaterial);
+  return strings.book.mult
+    .replaceAll("{key}", key)
+    .replace("{step}", economy.stockStep ?? 1)
+    .replace("{cap}", economy.multCap ?? 1)
+    .replace("{now}", state.morningMult ?? 1);
+}
+
 export function bookHtml(state) {
   const groups = bookGroups(state)
     .map(
@@ -85,6 +98,7 @@ export function bookHtml(state) {
     <div class="bookpanel" role="dialog" aria-label="${strings.book.title}">
       <header><b>${strings.book.title}</b><button type="button" class="act quiet" data-act="book-close">${strings.book.close}</button></header>
       <div class="bookbody">${groups}</div>
+      <p class="booknote">${esc(noteText(state))}</p>
     </div>
   </div>`;
 }

@@ -850,6 +850,9 @@ export const strings = {
   skip: "跳过动画",
   stock: "库存",
   keyMark: "算倍率",
+  railBuild: "建筑",
+  railNodes: "资源点",
+  railEmpty: "这个时代没有更多",
   book: {
     title: "配方",
     open: "配方",
@@ -858,6 +861,7 @@ export const strings = {
     craft: "加工",
     other: "其它",
     locked: "没解锁",
+    mult: "倍率：{key} 每 {step} 个多 1 倍，最多 {cap} 倍（现在 {now} 倍）。{key} 进库存才起作用。",
   },
   enterEra: "进入",
   marks: {

@@ -91,6 +91,8 @@ let raidBorn = 0;
 // 数字还在飘的时候先别清场，否则刚跳出来就被下一帧抹掉
 let fxUntil = 0;
 let bookOn = false;
+/** 两侧栏的时代筛选：null 跟当前时代，或 "all"，或具体时代序号。 */
+let railFilter = { build: null, node: null };
 let pulses = new Map();
 
 function esc(s) {
@@ -119,6 +121,7 @@ function resetView() {
   raidBorn = 0;
   fxUntil = 0;
   bookOn = false;
+  railFilter = { build: null, node: null };
   pulses = new Map();
   clearTimeout(popTimer);
 }
@@ -458,21 +461,48 @@ function stockBarHtml() {
   }</div>`;
 }
 
-function chip(type) {
+function chip(type, mods = "") {
   const def = buildings[type];
   const on = state.sel?.kind === "blueprint" && state.sel.type === type;
   const quota = anchorQuota(state, type) || nodeQuota(state, type);
   const cost = costText(buildCost(state, type));
   const full = !!quota && quota.left <= 0;
-  const extra = quota
+  const note = quota
     ? full
       ? "已经放满"
       : `还能放${quota.left}座`
     : cost === "不用花库存"
       ? "不用花"
       : cost;
-  const cls = `chip${def.node ? " node" : ""}${on ? " on" : ""}${full ? " full" : ""}`;
-  return `<button type="button" class="${cls}" data-blue="${esc(type)}"${full ? " disabled" : ""}>${glyph(type)}<span>${esc(def.name)}</span><em>${esc(extra)}</em></button>`;
+  const cls = `chip${def.node ? " node" : ""}${on ? " on" : ""}${full ? " full" : ""}${mods ? ` ${mods}` : ""}`;
+  return `<button type="button" class="${cls}" data-blue="${esc(type)}"${full ? " disabled" : ""}>${glyph(type)}<span>${esc(def.name)}</span><em>${esc(note)}</em></button>`;
+}
+
+/**
+ * 两侧栏：左边能造的，右边能采的。
+ * 手牌会一路涨到十几种，全堆在底部一排既挤又难找，按时代分栏就能一直看得清。
+ */
+function railHtml(kind) {
+  const all = state.blueprints.filter((type) => (kind === "node" ? !!buildings[type].node : !buildings[type].node));
+  const active = railFilter[kind] ?? state.era;
+  const eraList = [...new Set(all.map((type) => buildings[type].era || 0))].sort((a, b) => a - b);
+  const tabs = [`<button type="button" class="etab${active === "all" ? " on" : ""}" data-rail="${kind}" data-era="all">全部</button>`]
+    .concat(
+      eraList.map(
+        (i) =>
+          `<button type="button" class="etab${active === i ? " on" : ""}" data-rail="${kind}" data-era="${i}">${esc(eras[i].name.replace(/时代$/, ""))}</button>`,
+      ),
+    )
+    .join("");
+  const list = all.filter((type) => active === "all" || (buildings[type].era || 0) === active);
+  const cards = list.length
+    ? list.map((type) => chip(type, "inrail")).join("")
+    : `<p class="railnote">${esc(strings.railEmpty)}</p>`;
+  return `<aside class="rail ${kind}" aria-label="${esc(kind === "node" ? strings.railNodes : strings.railBuild)}">
+    <p class="railtitle">${esc(kind === "node" ? strings.railNodes : strings.railBuild)}</p>
+    <div class="etabs">${tabs}</div>
+    <div class="railcards">${cards}</div>
+  </aside>`;
 }
 
 function canRotate() {
@@ -510,7 +540,7 @@ function dockHtml() {
   const undoUp = selected && canUndoUpgrade(state, selected);
   const nextEra = eras[state.era + 1];
   const enter = canEnterEra(state) && nextEra ? `<button type="button" class="act" data-act="enter-era">${esc(`${strings.enterEra}${nextEra.name}`)}</button>` : "";
-  return `<div class="placebar"><div class="hand">${state.blueprints.map(chip).join("")}</div><div class="actions">${undo ? `<button type="button" class="act quiet" data-act="undo">${esc(strings.undo)}</button>` : ""}${undoUp ? `<button type="button" class="act quiet" data-act="undo-up">${esc(strings.undoUpgrade)}</button>` : ""}${up ? `<button type="button" class="act quiet" data-act="upgrade">${esc(strings.upgrade)} ${esc(costText(upgradeCost(state, selected.type)))}</button>` : ""}${canRotate() ? `<button type="button" class="act quiet" data-act="rotate">${esc(strings.rotate)}</button>` : ""}${enter}<button type="button" class="act" data-act="start">${esc(strings.start)}</button></div></div>`;
+  return `<div class="placebar"><div class="actions">${undo ? `<button type="button" class="act quiet" data-act="undo">${esc(strings.undo)}</button>` : ""}${undoUp ? `<button type="button" class="act quiet" data-act="undo-up">${esc(strings.undoUpgrade)}</button>` : ""}${up ? `<button type="button" class="act quiet" data-act="upgrade">${esc(strings.upgrade)} ${esc(costText(upgradeCost(state, selected.type)))}</button>` : ""}${canRotate() ? `<button type="button" class="act quiet" data-act="rotate">${esc(strings.rotate)}</button>` : ""}${enter}<button type="button" class="act" data-act="start">${esc(strings.start)}</button></div></div>`;
 }
 
 function render() {
@@ -535,6 +565,7 @@ function render() {
     guide.sub = "";
     keepNote = "";
   }
+  const hasRails = state.phase === "place";
   const m = metrics();
   const aim = aimAt();
   const bounds = mapBounds(state);
@@ -556,7 +587,11 @@ function render() {
       <p class="guide">${esc(guide.main)}</p>
       ${guide.sub ? `<p class="sub">${esc(guide.sub)}</p>` : ""}
     </div>
+    <div class="main${hasRails ? " rails" : ""}">
+    ${hasRails ? railHtml("build") : ""}
     <div class="stage"><div class="frame"><div class="play${shaking ? " shake" : ""}" style="transform:translate(${view.x}px,${view.y}px) scale(${view.scale})"><div class="board" style="--tile:${m.tile}px;--gap:${m.gap}px;--w:${bounds.w};--h:${bounds.h}">${tiles}</div>${overlay(m.tile, m.gap)}</div></div>${now < daylineUntil && dayline ? `<div class="dayline ${dayline.tone}" style="animation-delay:-${Math.round(now - daylineBorn)}ms"><b>${esc(dayline.head)}</b><span>${esc(dayline.body)}</span></div>` : ""}</div>
+    ${hasRails ? railHtml("node") : ""}
+    </div>
     <div class="dock">${dockHtml()}</div>
     ${cardPreviewHtml()}
     ${now < raidUntil ? raidBanner(state, Math.round(now - raidBorn)) : ""}
@@ -863,6 +898,12 @@ app.addEventListener("click", (e) => {
   }
   // 面板里的空白处点了不关，只有背景和「关闭」按钮关
   if (e.target.closest(".bookpanel") && !e.target.closest("button[data-act='book-close']")) return;
+  const etab = e.target.closest("[data-era]");
+  if (etab) {
+    railFilter[etab.dataset.rail] = etab.dataset.era === "all" ? "all" : Number(etab.dataset.era);
+    render();
+    return;
+  }
   const act = e.target.closest("[data-act]");
   if (act) {
     if (act.disabled) return;

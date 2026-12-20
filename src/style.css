@@ -890,3 +890,87 @@ button.act:disabled { opacity: 0.4; cursor: default; }
 .bookbody li.key { border-color: #8a6b2e; background: #2a1f11; }
 .bookbody li.key b { color: #f0c76a; }
 .bookbody li em.k { color: #d8b062; letter-spacing: 0.04em; }
+
+/* 两侧栏：左建筑、右资源点，按时代切页。手牌不再全挤在底部 */
+.main { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.main.rails { grid-template-columns: 164px minmax(0, 1fr) 164px; gap: 8px; }
+.main.rails .stage { grid-column: 2; }
+.rail {
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 4px;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgba(28, 20, 13, 0.86);
+  border: 1px solid #3a2e20;
+}
+.main.rails .rail.build { grid-column: 1; grid-row: 1; }
+.main.rails .rail.node { grid-column: 3; grid-row: 1; }
+.railtitle {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: #a8937a;
+}
+.etabs { display: flex; flex-wrap: wrap; gap: 3px; }
+.etab {
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid #3a2e20;
+  background: #241a10;
+  color: #b8a487;
+  cursor: pointer;
+}
+.etab.on { border-color: var(--gold); color: var(--gold-2); background: #2f2413; }
+.railcards { display: grid; align-content: start; gap: 5px; overflow-y: auto; min-height: 0; }
+.chip.inrail {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  align-content: center;
+  gap: 1px 6px;
+  padding: 5px 6px;
+  text-align: left;
+}
+.chip.inrail svg { grid-column: 1; grid-row: 1 / span 2; width: 22px; height: 22px; }
+.chip.inrail span { grid-column: 2; grid-row: 1; font-size: 12px; line-height: 1.15; }
+.chip.inrail em { grid-column: 2; grid-row: 2; font-size: 10px; line-height: 1.1; }
+.railnote { margin: 2px 0 0; font-size: 11px; color: #8a7560; line-height: 1.4; }
+
+@media (max-width: 900px) {
+  .main.rails {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    gap: 6px;
+  }
+  .main.rails .stage { grid-column: 1; grid-row: 1; }
+  .main.rails .rail.build { grid-column: 1; grid-row: 2; }
+  .main.rails .rail.node { grid-column: 1; grid-row: 3; }
+  .rail { grid-template-rows: auto auto; padding: 5px 6px; }
+  .railcards { grid-auto-flow: column; grid-auto-columns: minmax(112px, 1fr); overflow-x: auto; overflow-y: hidden; }
+  .chip.inrail { grid-template-columns: 22px minmax(0, 1fr); }
+  .railtitle { display: none; }
+}
+.placebar { display: grid; }
+.placebar .actions { justify-content: center; }
+
+/* 两侧栏不画框，让卡片自己浮在背景上，看着不闷 */
+.main.rails .rail { background: none; border: 0; padding: 2px 0; }
+.main.rails .railtitle { padding-left: 2px; }
+.dock { justify-self: center; }
+.placebar { width: 100%; }
+.placebar .actions { width: 100%; }
+.placebar { grid-template-columns: minmax(0, 1fr); justify-content: normal; }
+.booknote {
+  margin: 0;
+  padding: 8px 14px 10px;
+  border-top: 1px solid #3a2e20;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #b8a487;
+}
