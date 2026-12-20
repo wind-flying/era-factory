@@ -220,8 +220,9 @@ export function inBuildZone(state, x, y, ignoreUid = null) {
 }
 
 /**
- * 扩建点的范围里是不是已经站着真正的建筑。站了就等于在承担东西，这一回合就搬不动。
- * 别的扩建点不算：一座垫一座往外接是允许的，接起来的几座还能继续调位置，
+ * 扩建点的范围里是不是站着「靠它才站得住」的建筑。只有这种才算承担东西，这一回合才搬不动。
+ * 本来就落在基地或别的扩建点范围里的建筑不算：它不靠这座扩建点，挪走它照样在。
+ * 别的扩建点也不算：一座垫一座往外接是允许的，接起来的几座还能继续调位置，
  * 因为每挪一次都得落在现有范围里，范围不会靠垫脚无限长出去。
  */
 export function anchorHoldsBuildings(state, stake) {
@@ -232,7 +233,9 @@ export function anchorHoldsBuildings(state, stake) {
     const other = buildings[b.type];
     // 基地和来路是地形，不算压着东西；别的扩建点也不算，一座垫一座往外接是允许的。
     if (!other || other.fixed || other.anchor) return false;
-    return dist(stake, b) <= expand;
+    if (dist(stake, b) > expand) return false;
+    // 自己就能站住的建筑不算压在扩建点上（比如本来就在基地范围里）
+    return !inBuildZone(state, b.x, b.y, stake.uid);
   });
 }
 

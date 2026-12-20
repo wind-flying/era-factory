@@ -4,7 +4,7 @@
  */
 
 /** 界面上显示的版本号。改到能看出差别的时候手动加。 */
-export const BUILD = "0.8";
+export const BUILD = "0.9";
 
 export const materials = {
   food: { name: "粮食" },
@@ -883,7 +883,7 @@ export const strings = {
     range: "这里不在建造范围里。",
     quota: "这个时代的扩建点已经放满了。",
     nodeQuota: "这种资源点已经放满了。",
-    anchorBusy: "扩建点的范围里已经有建筑了，这一回合搬不动。",
+    anchorBusy: "旁边的建筑要靠这座扩建点撑出来的范围，这一回合搬不动。",
     anchorHolds: "挪走这座扩建点，外面的扩建点或建筑就会掉出建造范围。",
   },
 };

@@ -264,6 +264,8 @@ test("建造范围限制落点，扩建点扩一格且结算后锁定不退名�
   assert.equal(undoPlacement(state).ok, true);
   assert.equal(anchorQuota(state, "stake").left, 3);
   build(state, "stake", 3, 5);
+  // 这座农田只有靠扩建点撑出来的格子才站得住，结算后扩建点还是定住的
+  build(state, "hedge", 3, 4);
   night(state);
   toPlace(state);
   const locked = state.buildings.find((b) => b.type === "stake");
@@ -1169,6 +1171,38 @@ test("两座扩建点不能轮流往外挪，把范围搬到棋盘边上", () =>
   assert.equal(undoPlacement(state).ok, true);
   state.sel = { kind: "board", uid: a.uid };
   assert.equal(canMove(state, a), true);
+});
+
+test("本来就站得住的建筑不卡住旁边的扩建点", () => {
+  const state = createRun(1, { layout: field });
+  readyStock(state);
+  grantStock(state, "wood", 40);
+  grantStock(state, "food", 40);
+  // 在基地范围里找一格放农田，再找它旁边一格放扩建点
+  let farmAt = null;
+  let stakeAt = null;
+  for (let y = 0; y < field.h && !farmAt; y++) {
+    for (let x = 0; x < field.w; x++) {
+      if (!canPlace(state, "hedge", x, y)) continue;
+      const near = [
+        [x + 1, y],
+        [x - 1, y],
+        [x, y + 1],
+        [x, y - 1],
+      ].find(([nx, ny]) => canPlace(state, "stake", nx, ny));
+      if (near) {
+        farmAt = [x, y];
+        stakeAt = near;
+        break;
+      }
+    }
+  }
+  assert.ok(farmAt, "need a farm spot beside a stake spot");
+  const farm = build(state, "hedge", farmAt[0], farmAt[1]);
+  const stake = build(state, "stake", stakeAt[0], stakeAt[1]);
+  assert.equal(inBuildZone(state, farm.x, farm.y, stake.uid), true);
+  assert.equal(anchorHoldsBuildings(state, stake), false);
+  assert.equal(canMove(state, stake), true);
 });
 
 test("扩建点范围里站了建筑就搬不动", () => {
