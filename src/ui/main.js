@@ -84,7 +84,9 @@ let popTimer = 0;
 let raidUntil = 0;
 let stats = null;
 let dayline = null;
+let daylineBorn = 0;
 let daylineUntil = 0;
+let raidBorn = 0;
 // 数字还在飘的时候先别清场，否则刚跳出来就被下一帧抹掉
 let fxUntil = 0;
 let pulses = new Map();
@@ -110,7 +112,9 @@ function resetView() {
   raidUntil = 0;
   stats = null;
   dayline = null;
+  daylineBorn = 0;
   daylineUntil = 0;
+  raidBorn = 0;
   fxUntil = 0;
   pulses = new Map();
   clearTimeout(popTimer);
@@ -351,7 +355,9 @@ function tileHtml(x, y, aim) {
     return `<div class="tile hidden" data-x="${x}" data-y="${y}" aria-hidden="true"></div>`;
   }
   classes.push("zone");
-  if (b && (pulses.get(b.uid) || 0) > performance.now()) classes.push("pop");
+  const pulseBorn = pulses.get(b.uid);
+  const pulseAge = pulseBorn == null ? Infinity : performance.now() - pulseBorn;
+  if (pulseAge >= 0 && pulseAge < 380) classes.push("pop");
   if (state.phase === "place" && b && !buildings[b.type].fixed) {
     const mark = moveMark(b);
     if (mark === strings.marks.locked) classes.push("locked");
@@ -396,7 +402,8 @@ function tileHtml(x, y, aim) {
     bits.push(`<span class="enemy">${esc(e.name || run.enemyName)} ${e.hp}</span>`);
   }
   const label = b ? buildings[b.type].name : path ? "来路" : inBuildZone(state, x, y) ? "空地" : "建造范围外";
-  return `<div class="${classes.join(" ")}" data-x="${x}" data-y="${y}" aria-label="${esc(label)}">${bits.join("")}</div>`;
+  const delay = classes.includes("pop") ? ` style="--pdelay:-${Math.round(pulseAge)}ms"` : "";
+  return `<div class="${classes.join(" ")}"${delay} data-x="${x}" data-y="${y}" aria-label="${esc(label)}">${bits.join("")}</div>`;
 }
 
 function overlay(tile, gap) {
@@ -420,7 +427,8 @@ function overlay(tile, gap) {
       // 数字压在格子上方一点，跟着格子大小走，缩放后也不至于糊成一团
       const top = (f.y - origin.minY) * stepPx + (pop ? tile * 0.1 : 8);
       const size = pop ? `;font-size:${Math.max(16, Math.round(tile * 0.56))}px` : "";
-      return `<span class="float ${f.kind}" style="left:${left}px;top:${top}px${size}">${esc(f.text)}</span>`;
+      const age = Math.max(0, Math.round(performance.now() - f.born));
+      return `<span class="float ${f.kind}" style="left:${left}px;top:${top}px${size};animation-delay:-${age}ms">${esc(f.text)}</span>`;
     })
     .join("");
   if (!beams && !risen) return "";
@@ -508,6 +516,7 @@ function render() {
     return;
   }
   const now = performance.now();
+  for (const [uid, born] of pulses) if (now - born > 460) pulses.delete(uid);
   if (state.phase === "work" || state.phase === "combat" || now < daylineUntil || now < fxUntil) floats = floats.filter((f) => now - f.born < 720);
   else {
     floats = [];
@@ -543,10 +552,10 @@ function render() {
       <p class="guide">${esc(guide.main)}</p>
       ${guide.sub ? `<p class="sub">${esc(guide.sub)}</p>` : ""}
     </div>
-    <div class="stage"><div class="frame"><div class="play${shaking ? " shake" : ""}" style="transform:translate(${view.x}px,${view.y}px) scale(${view.scale})"><div class="board" style="--tile:${m.tile}px;--gap:${m.gap}px;--w:${bounds.w};--h:${bounds.h}">${tiles}</div>${overlay(m.tile, m.gap)}</div></div>${now < daylineUntil && dayline ? `<div class="dayline ${dayline.tone}"><b>${esc(dayline.head)}</b><span>${esc(dayline.body)}</span></div>` : ""}</div>
+    <div class="stage"><div class="frame"><div class="play${shaking ? " shake" : ""}" style="transform:translate(${view.x}px,${view.y}px) scale(${view.scale})"><div class="board" style="--tile:${m.tile}px;--gap:${m.gap}px;--w:${bounds.w};--h:${bounds.h}">${tiles}</div>${overlay(m.tile, m.gap)}</div></div>${now < daylineUntil && dayline ? `<div class="dayline ${dayline.tone}" style="animation-delay:-${Math.round(now - daylineBorn)}ms"><b>${esc(dayline.head)}</b><span>${esc(dayline.body)}</span></div>` : ""}</div>
     <div class="dock">${dockHtml()}</div>
     ${cardPreviewHtml()}
-    ${now < raidUntil ? raidBanner(state) : ""}
+    ${now < raidUntil ? raidBanner(state, Math.round(now - raidBorn)) : ""}
   </div>`;
   const next = measureBoard();
   if (!fitting && (next.tile !== fitted.tile || next.gap !== fitted.gap)) {
@@ -607,7 +616,8 @@ function showDayLine() {
     return;
   }
   dayline = dayLine(state, stats || {});
-  daylineUntil = performance.now() + 2200;
+  daylineBorn = performance.now();
+  daylineUntil = daylineBorn + 2200;
   clearTimeout(popTimer);
   popTimer = setTimeout(() => render(), 2260);
   render();
@@ -635,7 +645,8 @@ function tickLoop() {
   }
   // 开工转战斗：把今天的维护消耗标出来，然后压一条来袭横幅
   if (prev === "work" && state.phase === "combat") {
-    raidUntil = performance.now() + 1600;
+    raidBorn = performance.now();
+    raidUntil = raidBorn + 1600;
     for (const b of state.buildings) {
       if (b.upkeepTaken) floats.push({ x: b.x, y: b.y, text: `-${b.upkeepTaken}`, kind: "hurt", born });
     }

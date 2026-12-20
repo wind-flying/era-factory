@@ -68,6 +68,6 @@ export function dayLine(state, stats = {}) {
 }
 
 /** 敌人来袭的横幅，不挡操作，自己会走。 */
-export function raidBanner(state) {
-  return `<div class="raid"><b>${strings.settle.incoming}</b><span>${strings.settle.incomingSub(state.day, state.wave?.count || 1)}</span></div>`;
+export function raidBanner(state, ageMs = 0) {
+  return `<div class="raid" style="animation-delay:-${Math.max(0, Math.round(ageMs))}ms"><b>${strings.settle.incoming}</b><span>${strings.settle.incomingSub(state.day, state.wave?.count || 1)}</span></div>`;
 }

@@ -376,7 +376,7 @@ h1 {
   background: rgba(30, 20, 11, 0.82);
   box-shadow: 0 0 0 1px rgba(120, 96, 64, 0.45);
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
-  animation: popNum 600ms cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+  animation: popNum 600ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
   transform: translate(-50%, 0);
 }
 .float.pop.t-raw { color: #ffd98f; }
@@ -758,7 +758,7 @@ button.act:disabled { opacity: 0.4; cursor: default; }
   white-space: nowrap;
   overflow: hidden;
   pointer-events: none;
-  animation: daylineIn 220ms ease-out both, daylineOut 320ms ease-in 1900ms both;
+  animation: daylineLife 2200ms ease-out both;
 }
 .dayline b {
   font-size: 14px;
@@ -774,12 +774,11 @@ button.act:disabled { opacity: 0.4; cursor: default; }
 .dayline.bad { border-color: #7d3a2c; }
 .dayline.bad b { color: #ffb4a8; }
 
-@keyframes daylineIn {
-  from { opacity: 0; transform: translate(-50%, 8px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
-}
-@keyframes daylineOut {
-  to { opacity: 0; }
+@keyframes daylineLife {
+  0% { opacity: 0; transform: translate(-50%, 8px); }
+  9% { opacity: 1; transform: translate(-50%, 0); }
+  86% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, 0); }
 }
 
 .raid {
@@ -810,7 +809,8 @@ button.act:disabled { opacity: 0.4; cursor: default; }
 }
 
 .tile.pop {
-  animation: tilePop 420ms ease-out;
+  animation: tilePop 380ms ease-out both;
+  animation-delay: var(--pdelay, 0ms);
   z-index: 3;
 }
 
