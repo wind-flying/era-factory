@@ -405,7 +405,7 @@ export function buildCost(state, type) {
   const curve = def.growth;
   const strain = curve ? 1 + (curve.factor || 0) * Math.max(0, paid - (curve.after ?? 0)) : 1;
   for (const [mat, step] of Object.entries(def.costStep || {})) {
-    cost[mat] = (cost[mat] || 0) + Math.round(step * paid * strain * 10) / 10;
+    cost[mat] = (cost[mat] || 0) + step * paid * strain;
   }
   if (def.extraFrom && built >= def.extraFrom.after) {
     for (const [mat, n] of Object.entries(def.extraFrom.cost || {})) {
@@ -417,6 +417,10 @@ export function buildCost(state, type) {
     for (const [mat, n] of Object.entries(later.cost || {})) {
       cost[mat] = (cost[mat] || 0) + n;
     }
+  }
+  for (const mat of Object.keys(cost)) {
+    cost[mat] = Math.ceil(cost[mat] || 0);
+    if (cost[mat] <= 0) delete cost[mat];
   }
   return cost;
 }

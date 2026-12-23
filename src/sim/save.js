@@ -44,9 +44,19 @@ export function serialize(state, at = Date.now()) {
  * 旧档整理。v1 的时候资源点会自己落在棋盘上，v2 起只发手牌卡。
  * 读旧档时把地上的资源点收成卡，位置不再保留，玩家重新摆一次。
  */
+function floorStock(state) {
+  if (!state?.stock || typeof state.stock !== "object") return;
+  for (const [mat, n] of Object.entries(state.stock)) {
+    const whole = Math.floor(Number(n) || 0);
+    if (whole > 0) state.stock[mat] = whole;
+    else delete state.stock[mat];
+  }
+}
+
 function migrate(data) {
   const state = data.state;
   if (!state || typeof state !== "object") return state;
+  floorStock(state);
   if (LEGACY_VERSIONS.includes(data.v)) {
     const onBoard = Array.isArray(state.buildings) ? state.buildings : [];
     for (const b of onBoard) {

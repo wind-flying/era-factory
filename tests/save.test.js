@@ -147,6 +147,16 @@ test("旧档里落在地上的资源点读回来会收成手牌卡", () => {
   assert.ok(back.state.buildings.some((b) => b.type === "hedge"));
 });
 
+test("旧档里带小数的库存读回来会向下取整", () => {
+  const legacy = JSON.parse(serialize(played()));
+  legacy.state.stock.wood = 12.8;
+  legacy.state.stock.stone = 3.2;
+  const back = parseSave(JSON.stringify(legacy));
+  assert.equal(back.ok, true);
+  assert.equal(back.state.stock.wood, 12);
+  assert.equal(back.state.stock.stone, 3);
+});
+
 test("v2 旧档还能读，读回来按新版本存", () => {
   const legacy = JSON.parse(serialize(played()));
   legacy.v = 2;

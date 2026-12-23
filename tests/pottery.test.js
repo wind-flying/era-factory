@@ -149,5 +149,6 @@ test("扩建点不限座数：前三座按步长涨，第四座开始涨得更�
   assert.equal(first, 2);
   assert.equal(second, 4);
   assert.equal(third, 6);
-  assert.ok(fourth > 8, `第四座该比线性更贵，实际 ${fourth}`);
+  assert.equal(fourth, 13);
+  assert.equal(Number.isInteger(fourth), true);
 });
