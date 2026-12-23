@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { buildingBrief, buildingDetail, buildingText, buildings, eras, materials, placeFailText, strings } from "../src/data/content.js";
+import { buildingBrief, buildingDetail, buildingText, buildings, eras, materials, placeFailText, run, strings } from "../src/data/content.js";
 import {
   adjacencyBonus,
   anchorQuota,
@@ -180,7 +180,7 @@ test("功能句写取料、产出、范围和花费，不含旧称呼", () => {
   assert.equal(buildingBrief("engine"), "旁边有蒸汽锅炉供蒸汽时，旁边连着的工坊这一天多开工一次。没有蒸汽时这一天不开工。");
   assert.equal(buildingBrief("boiler"), "从前面拿 1 个煤炭，给旁边的蒸汽时代机器供蒸汽。");
   assert.equal(buildingBrief("shed"), "让旁边另一种建筑多做一点。一座工棚只给同一座旁边的建筑加一次。");
-  assert.equal(buildingBrief("hedge"), "每次产出粮食。放在路上时，经过的敌人会受伤。一座农田只给同一座旁边的建筑加一次。");
+  assert.equal(buildingBrief("hedge"), "每次产出粮食。放在路上时，经过的敌人会受伤，但农田加起来最多打掉一半生命。一座农田只给同一座旁边的建筑加一次。");
   assert.equal(buildingBrief("coke"), "从前面拿木头，做成煤炭。");
   assert.equal(buildingBrief("barn"), "把前面的粮食搬过来。存的粮食越多，旁边的工坊每次做得越多。");
   assert.equal(buildingBrief("tower"), "从库存拿本时代的金属来射击。");
@@ -998,6 +998,42 @@ test("波次随天数和时代变强，不再停在 5 个 18 血", () => {
   assert.ok(nextEra.count > later.count || nextEra.hp > later.hp, `下一时代应变强 ${JSON.stringify({ later, nextEra })}`);
   assert.notEqual(later.count, 5);
   assert.notEqual(later.hp, 18);
+});
+
+test("农田对同一个敌人合计最多打掉最大生命的一半", () => {
+  assert.equal(run.waves.farmDamageCap, 0.5);
+  const state = createRun(1, { layout: field });
+  grantStock(state, "wood", 80);
+  const spots = field.path.filter((t) => t.x !== state.map.core.x || t.y !== state.map.core.y);
+  for (const t of spots) build(state, "hedge", t.x, t.y);
+  state.day = 2;
+  const plan = wavePlan(state);
+  assert.equal(plan.count, 1);
+  assert.equal(plan.hp, 5);
+  const cap = Math.floor(plan.hp * run.waves.farmDamageCap);
+  beginWork(state);
+  resolveUntilDecision(state);
+  assert.equal(state.coreHp, 42 - (plan.hp - cap));
+  assert.match(buildingDetail("hedge"), /一半/);
+});
+
+test("铺 4、5、8 块农田且没有塔，最终都会失败", () => {
+  for (const n of [4, 5, 8]) {
+    const state = createRun(1, { layout: field });
+    grantStock(state, "wood", 80);
+    const spots = field.path.filter((t) => t.x !== state.map.core.x || t.y !== state.map.core.y);
+    assert.ok(spots.length >= n, `来路上要能放下 ${n} 块农田`);
+    for (let i = 0; i < n; i++) build(state, "hedge", spots[i].x, spots[i].y);
+    assert.equal(state.buildings.filter((b) => b.type === "hedge").length, n);
+    assert.equal(state.buildings.some((b) => buildings[b.type].military), false);
+    let guard = 0;
+    while (state.phase !== "lose" && state.phase !== "win" && guard < 80) {
+      guard += 1;
+      night(state);
+      toPlace(state);
+    }
+    assert.equal(state.phase, "lose", `${n} 块农田没有塔时应失败，实际 ${state.phase} 第${state.day}天 生命${state.coreHp}`);
+  }
 });
 
 test("有本时代弹药时哨塔会射击，库存少 1；没有弹药就不射", () => {

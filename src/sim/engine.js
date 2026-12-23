@@ -1367,6 +1367,19 @@ export function wavePlan(state) {
   return { count, hp, dev: today };
 }
 
+function farmDamageCap(enemy) {
+  const ratio = run.waves?.farmDamageCap;
+  if (!(ratio > 0)) return Infinity;
+  return Math.floor((enemy.maxHp || 0) * ratio);
+}
+
+function farmHit(enemy, raw) {
+  const already = enemy.farmDamage || 0;
+  const dealt = Math.max(0, Math.min(raw || 0, farmDamageCap(enemy) - already));
+  enemy.farmDamage = already + dealt;
+  return dealt;
+}
+
 function towerDamage(b) {
   const def = buildings[b.type];
   const base = def.military?.damage || 0;
@@ -1413,6 +1426,7 @@ function spawn(state, plan) {
       pos: -1 - i,
       hp: plan.hp,
       maxHp: plan.hp,
+      farmDamage: 0,
       alive: true,
       x: -1,
       y: -1,
@@ -1441,11 +1455,14 @@ function stepCombat(state) {
     const b = buildingAt(state, tile.x, tile.y);
     const pe = b ? buildings[b.type].pathEffect : null;
     if (pe) {
-      e.hp -= pe.damage;
-      events.push({ type: "path", x: tile.x, y: tile.y, amount: pe.damage, enemy: e.id });
-      if (e.hp <= 0) {
-        e.alive = false;
-        events.push({ type: "dead", x: tile.x, y: tile.y, enemy: e.id });
+      const dealt = farmHit(e, pe.damage);
+      if (dealt > 0) {
+        e.hp -= dealt;
+        events.push({ type: "path", x: tile.x, y: tile.y, amount: dealt, enemy: e.id });
+        if (e.hp <= 0) {
+          e.alive = false;
+          events.push({ type: "dead", x: tile.x, y: tile.y, enemy: e.id });
+        }
       }
     }
   }
