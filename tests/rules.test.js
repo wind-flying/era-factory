@@ -250,7 +250,7 @@ test("本回合扩建点不能挪到只靠自己打开的格子，范围内仍�
   assert.equal(farm.y, 4);
 });
 
-test("建造范围限制落点，扩建点扩一格且结算后锁定不退名额", () => {
+test("建造范围限制落点，扩建点扩一格且结算后不能收回", () => {
   const state = createRun(1, { layout: field });
   assert.equal(inBuildZone(state, 0, 0), false);
   assert.equal(canPlace(state, "hedge", 0, 0), false);
@@ -1208,7 +1208,7 @@ test("两座扩建点不能轮流往外挪，把范围搬到棋盘边上", () =>
   assert.equal(out.ok, false);
   assert.equal(b.x, 0);
   assert.equal(b.y, -3);
-  // 想把范围推出去只能新放一座，名额有限制
+  // 想把范围推出去只能新放一座
   assert.equal(canPlace(state, "stake", 0, -4), true);
   // 把外面那座收回，里面那座就能重新摆了
   state.sel = { kind: "board", uid: b.uid };

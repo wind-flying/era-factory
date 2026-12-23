@@ -378,7 +378,7 @@ export function canMove(state, building) {
   if (!def || def.fixed) return false;
   if (def.anchor) return anchorLockReason(state, building) === null;
   if (!building.committed || building.adjusted) return true;
-  // 资源点跟普通建筑一样，结算后也能挪。名额仍然限着，摆错不用整局背着。
+  // 资源点跟普通建筑一样，结算后也能挪。能放几座仍看 node.quota。
   return true;
 }
 
