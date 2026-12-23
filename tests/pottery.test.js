@@ -116,6 +116,25 @@ test("投石台不花弹药，哨塔还是要青铜，两者伤害拉开", () =>
   assert.equal(buildings.watch.military.damage < buildings.tower.military.damage, true);
 });
 
+test("投石台没有石头也能射击，库存石头不减少", () => {
+  const bare = {
+    ...field,
+    nodes: [],
+  };
+  const state = createRun(1, { layout: bare });
+  grantStock(state, "wood", 2);
+  grantStock(state, "stone", 2);
+  state.blueprints.push("watch");
+  const watch = build(state, "watch", 3, 5);
+  assert.equal(totalStock(state, "stone"), 0);
+  state.day = 4;
+  beginWork(state);
+  resolveUntilDecision(state);
+  assert.ok(state.towerShotsFired >= 1, `投石台应射击，实际 ${state.towerShotsFired}`);
+  assert.equal(totalStock(state, "stone"), 0);
+  assert.equal(watch.disarmed, false);
+});
+
 test("扩建点不限座数：前三座按步长涨，第四座开始涨得更快", () => {
   const state = createRun(1, { layout: field });
   grantStock(state, "wood", 200);

@@ -522,7 +522,8 @@ function recipeMaterials(state, def) {
 function aimMaterials(state, type) {
   const def = buildings[type];
   if (!def) return [];
-  if (def.military) return [towerAmmo(state, def)].filter(Boolean);
+  // 哨塔弹药从全局库存扣，不再朝格子上的金属瞄准。
+  if (def.military) return [];
   if (def.recipe) return recipeMaterials(state, def);
   return def.aim?.materials || [];
 }
@@ -1210,19 +1211,25 @@ function pullFrom(src, amount) {
 export function supplyLink(state, building) {
   if (!building) return null;
   const def = buildings[building.type];
-  const spec = def.military
-    ? { port: def.military.port, materials: [towerAmmo(state, def)], amount: 1 }
-    : def.recipe
-      ? { port: def.recipe.primary.port, materials: recipeMaterials(state, def), amount: 1, reach: def.recipe.primary.reach }
-        : def.drive
-        ? { port: def.drive.port || "front", materials: [def.drive.material], amount: def.drive.consume || 1 }
-        : def.boiler
-          ? { port: def.boiler.port || "front", materials: [def.boiler.material], amount: def.boiler.consume || 1 }
-          : null;
-  if (!spec) return null;
   const dir = DIRS[building.facing] || [0, 0];
   const tx = building.x + dir[0];
   const ty = building.y + dir[1];
+  if (def.military) {
+    const ammo = towerAmmo(state, def);
+    if (!ammo) {
+      return { x: tx, y: ty, connected: true, material: null, facingHas: false };
+    }
+    const have = totalStock(state, ammo) >= 1;
+    return { x: tx, y: ty, connected: have, material: ammo, facingHas: have };
+  }
+  const spec = def.recipe
+    ? { port: def.recipe.primary.port, materials: recipeMaterials(state, def), amount: 1, reach: def.recipe.primary.reach }
+      : def.drive
+      ? { port: def.drive.port || "front", materials: [def.drive.material], amount: def.drive.consume || 1 }
+      : def.boiler
+        ? { port: def.boiler.port || "front", materials: [def.boiler.material], amount: def.boiler.consume || 1 }
+        : null;
+  if (!spec) return null;
   const source = findSource(state, building, spec);
   const facingTile = buildingAt(state, tx, ty);
   const facingHas = !!(facingTile && spec.materials.some((m) => (facingTile.buffer[m] || 0) > 0 || produces(facingTile, m)));
@@ -1349,12 +1356,20 @@ function towerDamage(b) {
   return base;
 }
 
+function spendAmmo(state, material) {
+  if ((state.stock[material] || 0) < 1) return false;
+  state.stock[material] -= 1;
+  if (state.stock[material] <= 0) delete state.stock[material];
+  return true;
+}
+
 function armTowers(state) {
   for (const b of state.buildings) {
     const mil = buildings[b.type].military;
     b.armed = false;
     b.disarmed = false;
     b.shotsLeft = 0;
+    b.upkeepTaken = 0;
     if (!mil) continue;
     const ammo = towerAmmo(state, buildings[b.type]);
     if (!ammo) {
@@ -1362,16 +1377,13 @@ function armTowers(state) {
       b.shotsLeft = state.morningMult;
       continue;
     }
-    const src = findSource(state, b, { port: mil.port, materials: [ammo], amount: 1 });
-    if (!src) {
+    // 弹药从本时代全局库存扣。开战时没有就不射；有则按倍率给射击次数，每射一发再扣 1。
+    if (totalStock(state, ammo) < 1) {
       b.disarmed = true;
       continue;
     }
-    const take = Math.min(src.have, Math.max(1, Math.ceil(src.have * (mil.upkeep ?? 0.5))));
-    pullFrom(src, take);
     b.armed = true;
     b.shotsLeft = state.morningMult;
-    b.upkeepTaken = take;
   }
 }
 
@@ -1424,6 +1436,16 @@ function stepCombat(state) {
     if (!mil || !tower.armed || tower.shotsLeft <= 0) continue;
     const target = closestEnemy(state, tower, mil.range);
     if (!target) continue;
+    const ammo = towerAmmo(state, buildings[tower.type]);
+    if (ammo) {
+      if (!spendAmmo(state, ammo)) {
+        tower.shotsLeft = 0;
+        tower.disarmed = true;
+        continue;
+      }
+      tower.upkeepTaken = (tower.upkeepTaken || 0) + 1;
+      events.push({ type: "ammo", x: tower.x, y: tower.y, material: ammo, amount: 1 });
+    }
     target.hp -= towerDamage(tower);
     tower.shotsLeft -= 1;
     state.towerShotsFired += 1;

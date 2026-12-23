@@ -182,7 +182,7 @@ test("功能句写取料、产出、范围和花费，不含旧称呼", () => {
   assert.equal(buildingBrief("hedge"), "每次产出粮食。放在路上时，经过的敌人会受伤。一座农田只给同一座旁边的建筑加一次。");
   assert.equal(buildingBrief("coke"), "从前面拿木头，做成煤炭。");
   assert.equal(buildingBrief("barn"), "把前面的粮食搬过来。存的粮食越多，旁边的工坊每次做得越多。");
-  assert.equal(buildingBrief("tower"), "从前面拿金属，用来射击。");
+  assert.equal(buildingBrief("tower"), "从库存拿本时代的金属来射击。");
   assert.match(buildingDetail("stake"), /不限座数/);
   assert.match(buildingDetail("pottery"), /4 个粘土/);
   assert.match(buildingDetail("flue"), /砖窑、砖炉/);
@@ -982,6 +982,33 @@ test("抽油机采出石油后，放置阶段可以进入铝时代，并检查�
       assert.ok((ss.buffer.stainless || 0) >= 4);
     }
   }
+});
+
+test("有本时代弹药时哨塔会射击，库存少 1；没有弹药就不射", () => {
+  function fight({ ammo }) {
+    const state = createRun(1, { layout: field });
+    grantStock(state, "bronze", 2 + ammo);
+    grantStock(state, "wood", 1);
+    state.blueprints.push("tower");
+    const tower = build(state, "tower", 3, 5);
+    state.day = 4;
+    const before = totalStock(state, "bronze");
+    beginWork(state);
+    resolveUntilDecision(state);
+    return { state, tower, before, after: totalStock(state, "bronze") };
+  }
+
+  const armed = fight({ ammo: 3 });
+  assert.equal(armed.before, 3);
+  assert.ok(armed.state.towerShotsFired >= 1, `有弹药时应射击，实际 ${armed.state.towerShotsFired}`);
+  assert.equal(armed.after, armed.before - armed.state.towerShotsFired);
+  assert.equal(armed.tower.disarmed, false);
+
+  const dry = fight({ ammo: 0 });
+  assert.equal(dry.before, 0);
+  assert.equal(dry.state.towerShotsFired, 0);
+  assert.equal(dry.after, 0);
+  assert.equal(dry.tower.disarmed, true);
 });
 
 test("胜利要同一天收到不锈钢和聚氯乙烯，失败句子按哨塔和倍率区分", () => {

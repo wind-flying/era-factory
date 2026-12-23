@@ -396,7 +396,7 @@ function tileHtml(x, y, aim) {
     bits.push(`<span class="hp${low ? " low" : ""}">生命${state.coreHp}</span>`);
   }
   if (b && buildings[b.type].military && state.phase === "combat") {
-    bits.push(`<span class="shots">${b.disarmed ? "没接上" : `射击${b.shotsLeft}`}</span>`);
+    bits.push(`<span class="shots">${b.disarmed ? "没弹药" : `射击${b.shotsLeft}`}</span>`);
   }
   if (!b && idx >= 0 && idx < state.map.path.length - 1) {
     const n = state.map.path[idx + 1];
@@ -685,13 +685,13 @@ function tickLoop() {
     else if (state.phase === "win") play("win");
     else if (state.phase === "lose") play("lose");
   }
-  // 开工转战斗：把今天的维护消耗标出来，然后压一条来袭横幅
+  // 开工转战斗：压一条来袭横幅。哨塔每射出一发，再标出扣掉的那 1 个金属。
   if (prev === "work" && state.phase === "combat") {
     raidBorn = performance.now();
     raidUntil = raidBorn + 1600;
-    for (const b of state.buildings) {
-      if (b.upkeepTaken) floats.push({ x: b.x, y: b.y, text: `-${b.upkeepTaken}`, kind: "hurt", born });
-    }
+  }
+  for (const e of events) {
+    if (e.type === "ammo") floats.push({ x: e.x, y: e.y, text: `-${e.amount}`, kind: "hurt", born: performance.now() });
   }
   render();
   const pops = events.filter((e) => e.type === "produce" && e.amount > 0 && e.uid);
