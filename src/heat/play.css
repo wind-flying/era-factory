@@ -1,0 +1,138 @@
+:root {
+  color-scheme: dark;
+  --bg: #1b1714;
+  --paper: #f3eadc;
+  --gold: #e2b34d;
+  --muted: #b5a18c;
+  --plain: #e7d3ae;
+  --path: #c48445;
+  --core: #efc56a;
+  --road: #d7c08a;
+  --tile: 52px;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #app {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--paper);
+  font-family: "WenQuanYi Micro Hei", "Droid Sans Fallback", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+}
+
+body { padding: 10px; }
+
+.wrap {
+  max-width: 720px;
+  margin: 0 auto;
+  display: grid;
+  gap: 10px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: 0.06em;
+}
+
+.lede, .note, .log, .help {
+  margin: 0;
+  line-height: 1.45;
+  font-size: 16px;
+}
+
+.lede { color: var(--muted); }
+
+.bar, .tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.stat {
+  background: #2a231e;
+  border: 1px solid #3b322b;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 16px;
+}
+
+button {
+  font: inherit;
+  font-size: 16px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #6a5844;
+  background: #3a2f26;
+  color: var(--paper);
+  touch-action: manipulation;
+}
+
+button.primary {
+  background: var(--gold);
+  color: #24180f;
+  border-color: #c9a24a;
+  font-weight: 700;
+}
+
+.board-wrap {
+  overflow: auto;
+  background: #14110f;
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.board {
+  display: grid;
+  gap: 4px;
+  width: max-content;
+  margin: 0 auto;
+  touch-action: none;
+}
+
+.tile {
+  width: 52px;
+  height: 52px;
+  border: 0;
+  border-radius: 8px;
+  padding: 2px;
+  background: #3a332c;
+  color: #24180f;
+  font-size: 12px;
+  line-height: 1.15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.tile.plain { background: var(--plain); }
+.tile.path { background: var(--path); color: #fff6e8; }
+.tile.core { background: var(--core); }
+.tile.road { box-shadow: inset 0 0 0 2px #8a6a2a; }
+.tile.hot { outline: 2px solid #e07a3d; }
+.tile.sel { outline: 3px solid #fff3c4; }
+.tile.ghost { opacity: 0.45; }
+
+.tile .name { font-weight: 700; }
+
+.reason {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #2a231e;
+}
+
+.reason.ok { box-shadow: inset 4px 0 0 #7dbe6a; }
+.reason.bad { box-shadow: inset 4px 0 0 #d36b4a; }
+
+.help { color: var(--muted); font-size: 14px; }
+
+a { color: var(--gold); }
+
+@media (max-width: 520px) {
+  :root { --tile: 44px; }
+  .tile { width: 44px; height: 44px; font-size: 11px; }
+  h1 { font-size: 22px; }
+}
