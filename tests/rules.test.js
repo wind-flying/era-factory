@@ -39,6 +39,7 @@ import {
   undoUpgrade,
   upgradeBuilding,
   upgradeCost,
+  wavePlan,
 } from "../src/sim/engine.js";
 
 const field = {
@@ -982,6 +983,21 @@ test("抽油机采出石油后，放置阶段可以进入铝时代，并检查�
       assert.ok((ss.buffer.stainless || 0) >= 4);
     }
   }
+});
+
+test("波次随天数和时代变强，不再停在 5 个 18 血", () => {
+  const state = createRun(1, { layout: field });
+  state.day = 4;
+  state.era = 0;
+  const early = wavePlan(state);
+  state.day = 16;
+  const later = wavePlan(state);
+  state.era = 1;
+  const nextEra = wavePlan(state);
+  assert.ok(later.count > early.count || later.hp > early.hp, `后期应变强 ${JSON.stringify({ early, later })}`);
+  assert.ok(nextEra.count > later.count || nextEra.hp > later.hp, `下一时代应变强 ${JSON.stringify({ later, nextEra })}`);
+  assert.notEqual(later.count, 5);
+  assert.notEqual(later.hp, 18);
 });
 
 test("有本时代弹药时哨塔会射击，库存少 1；没有弹药就不射", () => {

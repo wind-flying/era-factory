@@ -849,11 +849,19 @@ export const run = {
     produced: ["stainless", "pvc"],
     collect: { stainless: 12, pvc: 8 },
   },
-  waves: [
-    { minDay: 4, minToday: 0, count: 5, hp: 18 },
-    { minToday: 8, count: 2, hp: 12 },
-    { minToday: 0, count: 1, hp: 8 },
-  ],
+  // 波次跟天数、时代一起涨。数字由固定地图脚本跑出来，见 scripts/balance.js。
+  waves: {
+    baseCount: 1,
+    countEvery: 4,
+    countPerEra: 1,
+    maxCount: 3,
+    baseHp: 4,
+    hpPerDay: 1,
+    hpPerEra: 3,
+    maxHp: 24,
+    lateDay: 7,
+    lateHpPerDay: 2,
+  },
 };
 
 function matName(id) {

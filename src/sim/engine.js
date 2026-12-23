@@ -1343,10 +1343,24 @@ function finishWork(state) {
 export function wavePlan(state) {
   if (state.day <= run.openingSafeDays) return { count: 0, hp: 0, dev: 0 };
   const today = state.producedToday[keyMaterial(state)] || 0;
-  const band =
-    run.waves.find((row) => (row.minDay == null || state.day >= row.minDay) && today >= (row.minToday ?? 0)) ||
-    run.waves[run.waves.length - 1];
-  return { count: band.count, hp: band.hp, dev: today };
+  const w = run.waves;
+  const day = state.day;
+  const era = state.era || 0;
+  const grown = Math.max(0, day - (run.openingSafeDays + 1));
+  const count = Math.min(
+    (w.maxCount || 1) + era * (w.countPerEra || 0),
+    Math.max(1, (w.baseCount || 1) + Math.floor(grown / (w.countEvery || 1)) + era * (w.countPerEra || 0)),
+  );
+  const earlyDays = Math.max(0, Math.min(day, w.lateDay || day) - 1);
+  const lateDays = Math.max(0, day - (w.lateDay || day));
+  const hp = Math.min(
+    (w.maxHp || 1) + era * (w.hpPerEra || 0),
+    Math.max(
+      1,
+      (w.baseHp || 1) + earlyDays * (w.hpPerDay || 0) + lateDays * (w.lateHpPerDay || w.hpPerDay || 0) + era * (w.hpPerEra || 0),
+    ),
+  );
+  return { count, hp, dev: today };
 }
 
 function towerDamage(b) {
