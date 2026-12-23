@@ -62,7 +62,7 @@ export const eras = [
     trigger: { material: "bronze", amount: 1 },
     choices: ["blast", "coke", "barn", "join", "engine"],
     choiceCount: 3,
-    notice: "用青铜做蒸汽设备。加工更快，材料炼得更好。可以移动石头、木头和煤炭。挖到铁，用砖炉炼成钢。做出钢，进入钢铁时代。",
+    notice: "用青铜做蒸汽设备。加工更快，材料炼得更好。挖到铁，用砖炉炼成钢。做出钢，进入钢铁时代。",
     choiceGuide: "第一次做出了青铜。选一张图纸，之后用库存建造。",
   },
   {
@@ -216,7 +216,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 1, quota: 2, outs: [{ material: "wood", amount: 8 }] },
+    node: { quota: 2, outs: [{ material: "wood", amount: 8 }] },
   },
   stone: {
     id: "stone",
@@ -224,7 +224,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 1, quota: 2, outs: [{ material: "stone", amount: 8 }] },
+    node: { quota: 2, outs: [{ material: "stone", amount: 8 }] },
   },
   clay: {
     id: "clay",
@@ -232,7 +232,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 1, quota: 2, outs: [{ material: "clay", amount: 8 }] },
+    node: { quota: 2, outs: [{ material: "clay", amount: 8 }] },
   },
   sand: {
     id: "sand",
@@ -240,7 +240,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 1, quota: 2, outs: [{ material: "sand", amount: 8 }] },
+    node: { quota: 2, outs: [{ material: "sand", amount: 8 }] },
   },
   gravel: {
     id: "gravel",
@@ -248,7 +248,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 1, quota: 2, outs: [{ material: "gravel", amount: 8 }] },
+    node: { quota: 2, outs: [{ material: "gravel", amount: 8 }] },
   },
   copper: {
     id: "copper",
@@ -256,7 +256,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 2, quota: 2, outs: [{ material: "copper", amount: 8 }] },
+    node: { quota: 2, outs: [{ material: "copper", amount: 8 }] },
   },
   tin: {
     id: "tin",
@@ -264,7 +264,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 0,
-    node: { moveFromEra: 2, quota: 2, outs: [{ material: "tin", amount: 8 }] },
+    node: { quota: 2, outs: [{ material: "tin", amount: 8 }] },
   },
   coal: {
     id: "coal",
@@ -272,7 +272,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 1,
-    node: { moveFromEra: 1, quota: 3, outs: [{ material: "coal", amount: 8 }] },
+    node: { quota: 3, outs: [{ material: "coal", amount: 8 }] },
   },
   iron: {
     id: "iron",
@@ -280,7 +280,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 1,
-    node: { moveFromEra: 2, quota: 2, outs: [{ material: "iron", amount: 8 }] },
+    node: { quota: 2, outs: [{ material: "iron", amount: 8 }] },
   },
   oilfield: {
     id: "oilfield",
@@ -288,7 +288,7 @@ export const buildings = {
     place: "plain",
     facing: false,
     era: 2,
-    node: { moveFromEra: 3, quota: 2, outs: [] },
+    node: { quota: 2, outs: [] },
   },
   shed: {
     id: "shed",
@@ -849,11 +849,21 @@ export const run = {
     produced: ["stainless", "pvc"],
     collect: { stainless: 12, pvc: 8 },
   },
-  waves: [
-    { minDay: 4, minToday: 0, count: 5, hp: 18 },
-    { minToday: 8, count: 2, hp: 12 },
-    { minToday: 0, count: 1, hp: 8 },
-  ],
+  // 波次跟天数、时代一起涨。数字由固定地图脚本跑出来，见 scripts/balance.js。
+  waves: {
+    baseCount: 1,
+    countEvery: 4,
+    countPerEra: 1,
+    maxCount: 3,
+    baseHp: 4,
+    hpPerDay: 1,
+    hpPerEra: 3,
+    maxHp: 24,
+    lateDay: 7,
+    lateHpPerDay: 2,
+    // 所有农田对同一个敌人合计最多打掉最大生命的这一比例。
+    farmDamageCap: 0.5,
+  },
 };
 
 function matName(id) {
@@ -878,7 +888,7 @@ const briefs = {
   coal: "每次产出这种材料。",
   iron: "每次产出铁。",
   oilfield: "抽油机放在旁边时采出石油。",
-  hedge: "每次产出粮食。放在路上时，经过的敌人会受伤。一座农田只给同一座旁边的建筑加一次。",
+  hedge: "每次产出粮食。放在路上时，经过的敌人会受伤，但农田加起来最多打掉一半生命。一座农田只给同一座旁边的建筑加一次。",
   stake: "放下后，周围 1 格内可以建造。",
   post: "放下后，周围可以多建更多格子。",
   steelpost: "放下后，周围可以多建更多格子。",
@@ -902,7 +912,7 @@ const briefs = {
   ssfurnace: "从前面拿钢，做成不锈钢。",
   pvcplant: "从前面拿石油，做成聚氯乙烯。",
   plasticbench: "旁边同时有聚乙烯和聚氯乙烯时，这两座每次多做一些。",
-  tower: "从前面拿金属，用来射击。",
+  tower: "从库存拿本时代的金属来射击。",
   pottery: "从前面拿粘土，做成陶。旁边有沙子时，每次多做一些。",
   pipe: "把更大一片格子连成一片，材料可以互相拿。",
   grind: "让旁边加工材料的地方多做一点。",
@@ -924,7 +934,7 @@ const details = {
   coal: "每次产出 8 个煤炭。这回合放下或挪过之后，结算前还能改。",
   iron: "每次产出 8 个铁。这回合放下或挪过之后，结算前还能改。",
   oilfield: "这回合放下或挪过之后，结算前还能改。",
-  hedge: "每次产出 12 个粮食。敌人经过时减少 5 点生命。旁边另一种建筑每次多做 4 个。",
+  hedge: "每次产出 12 个粮食。敌人经过时减少 5 点生命。所有农田对同一个敌人合计最多打掉它最大生命的一半，剩下的要靠投石台或哨塔。旁边另一种建筑每次多做 4 个。",
   relay: "周围 2 格内可以互相拿材料。",
   stake: "周围 1 格内可以建造。不限座数，但每多一座就贵一截。",
   post: "周围 2 格内可以建造。不限座数，但每多一座就贵一截。",
@@ -948,7 +958,7 @@ const details = {
   ssfurnace: "每次拿 8 个钢，做出 4 个不锈钢。旁边要有粮食。",
   pvcplant: "每次拿 8 个石油，做出 4 个聚氯乙烯。旁边要有粮食。",
   plasticbench: "产出聚乙烯的建筑和产出聚氯乙烯的建筑每次各多做 4 个。",
-  tower: "能射到 2 格远，每次减少 13 点生命。",
+  tower: "能射到 2 格远，每次减少 13 点生命。每射一次花 1 个本时代金属，库存没有就不射。射几次看今天的倍率。",
   pottery: "每次拿 4 个粘土，做出 4 个陶。旁边要有粮食。旁边有沙子时，每次多做 4 个陶。",
   pipe: "周围 3 格内可以互相拿材料。",
   grind: "旁边的加工建筑每次多做 4 个。它自己不做东西。",
@@ -1013,7 +1023,7 @@ export const strings = {
     craft: "加工",
     other: "其它",
     locked: "没解锁",
-    mult: "倍率：{key} 每 {step} 个多 1 倍，最多 {cap} 倍（现在 {now} 倍）。{key} 进库存才起作用。",
+    mult: "倍率：{key} 每 {step} 个多 1 倍，最多 {cap} 倍（现在 {now} 倍）。{key} 进库存才起作用。倍率只影响射击次数，以及高炉成批多做；普通配方不翻倍。",
   },
   enterEra: "进入",
   marks: {
@@ -1026,7 +1036,7 @@ export const strings = {
     steam: "没有蒸汽",
   },
   notes: {
-    towerDry: "哨塔前面没有金属，这一场不能射击。",
+    towerDry: "库存里没有哨塔要用的金属，这一场不能射击。",
     starved: "有的工坊旁边没有粮食，这一次没有开工。",
     food: "旁边没有粮食。",
   },
@@ -1066,14 +1076,14 @@ export const strings = {
     place: "点空地来建造。这回合放下、挪过或升级过的，结算前都能再改。扩建点能一层接一层往外接，范围里站了建筑就搬不动了。",
     wave: "结算后，敌人会沿路走向基地。",
     locked: "已锁定。",
-    lockedMetals: "铁、锡和铜还不能移动。",
+    lockedMetals: "已锁定。",
     work: "建造范围内的产出，结算时收进库存。",
     combat: "敌人正沿路走向基地。",
     choice: "第一次做出了青铜。选一张图纸，之后用库存建造。",
     offer: "选一张图纸。解锁后用库存建造，可以建好几座。",
     invalid: "这里不能建。",
     range: "这里不在建造范围里。",
-    quota: "这个时代的扩建点已经放满了。",
+    quota: "这里不能再放扩建点。",
     nodeQuota: "这种资源点已经放满了。",
     anchorBusy: "旁边的建筑要靠这座扩建点撑出来的范围，这一回合搬不动。",
     anchorHolds: "挪走这座扩建点，外面的扩建点或建筑就会掉出建造范围。",

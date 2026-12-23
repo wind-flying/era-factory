@@ -18,7 +18,7 @@ export function guideFor(state, { hint = "", invalid = false, fail = "", pick = 
   if (state.sel?.kind === "locked") {
     const b = state.buildings.find((item) => item.uid === state.sel.uid);
     let main = g.locked;
-    if (buildings[b?.type]?.node && state.era === 1 && ["iron", "copper", "tin"].includes(b.type)) main = g.lockedMetals;
+    if (buildings[b?.type]?.node) main = g.locked;
     return { main, sub: b ? selectedText(b.type) : "" };
   }
 

@@ -53,6 +53,7 @@ test("图鉴 HTML 可点关闭，且不出现 undefined", () => {
   assert.match(html, /算倍率/);
   // 倍率要在图鉴里说清楚，不能只留一个"1 倍"的标签
   assert.match(html, /倍率：砖 每 6 个多 1 倍，最多 2 倍/);
+  assert.match(html, /普通配方不翻倍/);
   assert.doesNotMatch(html, /\{key\}|\{step\}|\{cap\}|\{now\}/);
 });
 

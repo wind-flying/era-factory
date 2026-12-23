@@ -378,7 +378,7 @@ export function canMove(state, building) {
   if (!def || def.fixed) return false;
   if (def.anchor) return anchorLockReason(state, building) === null;
   if (!building.committed || building.adjusted) return true;
-  // 资源点跟普通建筑一样，结算后也能挪。名额仍然限着，摆错不用整局背着。
+  // 资源点跟普通建筑一样，结算后也能挪。能放几座仍看 node.quota。
   return true;
 }
 
@@ -405,7 +405,7 @@ export function buildCost(state, type) {
   const curve = def.growth;
   const strain = curve ? 1 + (curve.factor || 0) * Math.max(0, paid - (curve.after ?? 0)) : 1;
   for (const [mat, step] of Object.entries(def.costStep || {})) {
-    cost[mat] = (cost[mat] || 0) + Math.round(step * paid * strain * 10) / 10;
+    cost[mat] = (cost[mat] || 0) + step * paid * strain;
   }
   if (def.extraFrom && built >= def.extraFrom.after) {
     for (const [mat, n] of Object.entries(def.extraFrom.cost || {})) {
@@ -417,6 +417,10 @@ export function buildCost(state, type) {
     for (const [mat, n] of Object.entries(later.cost || {})) {
       cost[mat] = (cost[mat] || 0) + n;
     }
+  }
+  for (const mat of Object.keys(cost)) {
+    cost[mat] = Math.ceil(cost[mat] || 0);
+    if (cost[mat] <= 0) delete cost[mat];
   }
   return cost;
 }
@@ -522,7 +526,8 @@ function recipeMaterials(state, def) {
 function aimMaterials(state, type) {
   const def = buildings[type];
   if (!def) return [];
-  if (def.military) return [towerAmmo(state, def)].filter(Boolean);
+  // 哨塔弹药从全局库存扣，不再朝格子上的金属瞄准。
+  if (def.military) return [];
   if (def.recipe) return recipeMaterials(state, def);
   return def.aim?.materials || [];
 }
@@ -1210,19 +1215,25 @@ function pullFrom(src, amount) {
 export function supplyLink(state, building) {
   if (!building) return null;
   const def = buildings[building.type];
-  const spec = def.military
-    ? { port: def.military.port, materials: [towerAmmo(state, def)], amount: 1 }
-    : def.recipe
-      ? { port: def.recipe.primary.port, materials: recipeMaterials(state, def), amount: 1, reach: def.recipe.primary.reach }
-        : def.drive
-        ? { port: def.drive.port || "front", materials: [def.drive.material], amount: def.drive.consume || 1 }
-        : def.boiler
-          ? { port: def.boiler.port || "front", materials: [def.boiler.material], amount: def.boiler.consume || 1 }
-          : null;
-  if (!spec) return null;
   const dir = DIRS[building.facing] || [0, 0];
   const tx = building.x + dir[0];
   const ty = building.y + dir[1];
+  if (def.military) {
+    const ammo = towerAmmo(state, def);
+    if (!ammo) {
+      return { x: tx, y: ty, connected: true, material: null, facingHas: false };
+    }
+    const have = totalStock(state, ammo) >= 1;
+    return { x: tx, y: ty, connected: have, material: ammo, facingHas: have };
+  }
+  const spec = def.recipe
+    ? { port: def.recipe.primary.port, materials: recipeMaterials(state, def), amount: 1, reach: def.recipe.primary.reach }
+      : def.drive
+      ? { port: def.drive.port || "front", materials: [def.drive.material], amount: def.drive.consume || 1 }
+      : def.boiler
+        ? { port: def.boiler.port || "front", materials: [def.boiler.material], amount: def.boiler.consume || 1 }
+        : null;
+  if (!spec) return null;
   const source = findSource(state, building, spec);
   const facingTile = buildingAt(state, tx, ty);
   const facingHas = !!(facingTile && spec.materials.some((m) => (facingTile.buffer[m] || 0) > 0 || produces(facingTile, m)));
@@ -1336,10 +1347,37 @@ function finishWork(state) {
 export function wavePlan(state) {
   if (state.day <= run.openingSafeDays) return { count: 0, hp: 0, dev: 0 };
   const today = state.producedToday[keyMaterial(state)] || 0;
-  const band =
-    run.waves.find((row) => (row.minDay == null || state.day >= row.minDay) && today >= (row.minToday ?? 0)) ||
-    run.waves[run.waves.length - 1];
-  return { count: band.count, hp: band.hp, dev: today };
+  const w = run.waves;
+  const day = state.day;
+  const era = state.era || 0;
+  const grown = Math.max(0, day - (run.openingSafeDays + 1));
+  const count = Math.min(
+    (w.maxCount || 1) + era * (w.countPerEra || 0),
+    Math.max(1, (w.baseCount || 1) + Math.floor(grown / (w.countEvery || 1)) + era * (w.countPerEra || 0)),
+  );
+  const earlyDays = Math.max(0, Math.min(day, w.lateDay || day) - 1);
+  const lateDays = Math.max(0, day - (w.lateDay || day));
+  const hp = Math.min(
+    (w.maxHp || 1) + era * (w.hpPerEra || 0),
+    Math.max(
+      1,
+      (w.baseHp || 1) + earlyDays * (w.hpPerDay || 0) + lateDays * (w.lateHpPerDay || w.hpPerDay || 0) + era * (w.hpPerEra || 0),
+    ),
+  );
+  return { count, hp, dev: today };
+}
+
+function farmDamageCap(enemy) {
+  const ratio = run.waves?.farmDamageCap;
+  if (!(ratio > 0)) return Infinity;
+  return Math.floor((enemy.maxHp || 0) * ratio);
+}
+
+function farmHit(enemy, raw) {
+  const already = enemy.farmDamage || 0;
+  const dealt = Math.max(0, Math.min(raw || 0, farmDamageCap(enemy) - already));
+  enemy.farmDamage = already + dealt;
+  return dealt;
 }
 
 function towerDamage(b) {
@@ -1349,12 +1387,20 @@ function towerDamage(b) {
   return base;
 }
 
+function spendAmmo(state, material) {
+  if ((state.stock[material] || 0) < 1) return false;
+  state.stock[material] -= 1;
+  if (state.stock[material] <= 0) delete state.stock[material];
+  return true;
+}
+
 function armTowers(state) {
   for (const b of state.buildings) {
     const mil = buildings[b.type].military;
     b.armed = false;
     b.disarmed = false;
     b.shotsLeft = 0;
+    b.upkeepTaken = 0;
     if (!mil) continue;
     const ammo = towerAmmo(state, buildings[b.type]);
     if (!ammo) {
@@ -1362,16 +1408,13 @@ function armTowers(state) {
       b.shotsLeft = state.morningMult;
       continue;
     }
-    const src = findSource(state, b, { port: mil.port, materials: [ammo], amount: 1 });
-    if (!src) {
+    // 弹药从本时代全局库存扣。开战时没有就不射；有则按倍率给射击次数，每射一发再扣 1。
+    if (totalStock(state, ammo) < 1) {
       b.disarmed = true;
       continue;
     }
-    const take = Math.min(src.have, Math.max(1, Math.ceil(src.have * (mil.upkeep ?? 0.5))));
-    pullFrom(src, take);
     b.armed = true;
     b.shotsLeft = state.morningMult;
-    b.upkeepTaken = take;
   }
 }
 
@@ -1383,6 +1426,7 @@ function spawn(state, plan) {
       pos: -1 - i,
       hp: plan.hp,
       maxHp: plan.hp,
+      farmDamage: 0,
       alive: true,
       x: -1,
       y: -1,
@@ -1411,11 +1455,14 @@ function stepCombat(state) {
     const b = buildingAt(state, tile.x, tile.y);
     const pe = b ? buildings[b.type].pathEffect : null;
     if (pe) {
-      e.hp -= pe.damage;
-      events.push({ type: "path", x: tile.x, y: tile.y, amount: pe.damage, enemy: e.id });
-      if (e.hp <= 0) {
-        e.alive = false;
-        events.push({ type: "dead", x: tile.x, y: tile.y, enemy: e.id });
+      const dealt = farmHit(e, pe.damage);
+      if (dealt > 0) {
+        e.hp -= dealt;
+        events.push({ type: "path", x: tile.x, y: tile.y, amount: dealt, enemy: e.id });
+        if (e.hp <= 0) {
+          e.alive = false;
+          events.push({ type: "dead", x: tile.x, y: tile.y, enemy: e.id });
+        }
       }
     }
   }
@@ -1424,6 +1471,16 @@ function stepCombat(state) {
     if (!mil || !tower.armed || tower.shotsLeft <= 0) continue;
     const target = closestEnemy(state, tower, mil.range);
     if (!target) continue;
+    const ammo = towerAmmo(state, buildings[tower.type]);
+    if (ammo) {
+      if (!spendAmmo(state, ammo)) {
+        tower.shotsLeft = 0;
+        tower.disarmed = true;
+        continue;
+      }
+      tower.upkeepTaken = (tower.upkeepTaken || 0) + 1;
+      events.push({ type: "ammo", x: tower.x, y: tower.y, material: ammo, amount: 1 });
+    }
     target.hp -= towerDamage(tower);
     tower.shotsLeft -= 1;
     state.towerShotsFired += 1;
