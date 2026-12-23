@@ -214,41 +214,80 @@ function placeBeside(state, type, anchorType) {
   return tryBuild(state, type, tile);
 }
 
-function placeStake(state) {
-  if (countType(state, "stake") >= 2) return false;
-  const tile = openTiles(state, "stake")
-    .filter((t) => !onPath(state, t.x, t.y))
-    .sort((a, b) => dist(a, state.map.core) - dist(b, state.map.core) || a.y - b.y || a.x - b.x)[0];
-  return tryBuild(state, "stake", tile);
+function metalSpotOk(state, tile) {
+  if (onPath(state, tile.x, tile.y)) return false;
+  const here = state.buildings.find((b) => b.x === tile.x && b.y === tile.y);
+  if (here) return here.type === "copper" || here.type === "tin";
+  return canPlace(state, "copper", tile.x, tile.y) || canPlace(state, "tin", tile.x, tile.y);
 }
 
-function furnaceReady(state) {
-  if (countType(state, "furnace") > 0) return true;
-  const copper = state.buildings.find((b) => b.type === "copper");
-  const tin = state.buildings.find((b) => b.type === "tin");
-  if (!copper || !tin) return false;
-  return sharedWorkshopTiles(state, copper, tin).length > 0;
+function furnaceSlots(state) {
+  const slots = [];
+  for (const furnace of openTiles(state, "furnace")) {
+    if (onPath(state, furnace.x, furnace.y)) continue;
+    const sides = neighbors(furnace.x, furnace.y).filter((n) => metalSpotOk(state, n));
+    for (const copper of sides) {
+      for (const tin of sides) {
+        if (copper.x === tin.x && copper.y === tin.y) continue;
+        if ((copper.x - furnace.x) * (tin.x - furnace.x) + (copper.y - furnace.y) * (tin.y - furnace.y) !== 0) continue;
+        slots.push({ furnace, copper, tin });
+      }
+    }
+  }
+  return slots;
+}
+
+function expandOnce(state) {
+  if (countType(state, "stake") >= 5) return false;
+  const tile = openTiles(state, "stake")
+    .filter((t) => !onPath(state, t.x, t.y))
+    .sort((a, b) => dist(b, state.map.core) - dist(a, state.map.core) || a.y - b.y || a.x - b.x)[0];
+  return tryBuild(state, "stake", tile);
 }
 
 function gatherMetals(state) {
   gatherBasics(state);
   if (state.blueprints.includes("copper")) placeNodes(state, "copper", 1);
-  if (state.blueprints.includes("tin")) {
+  if (state.blueprints.includes("tin") && countType(state, "tin") < 1) {
     if (!placeBeside(state, "tin", "copper")) placeNodes(state, "tin", 1);
   }
-  if (state.blueprints.includes("copper") && state.blueprints.includes("tin") && countType(state, "furnace") < 1 && !furnaceReady(state)) {
-    const copper = state.buildings.find((b) => b.type === "copper");
-    if (copper) {
-      const tile = openTiles(state, "stake")
-        .filter((t) => !onPath(state, t.x, t.y))
-        .sort((a, b) => dist(a, copper) - dist(b, copper) || a.y - b.y || a.x - b.x)[0];
-      tryBuild(state, "stake", tile);
-    } else placeStake(state);
-    if (countType(state, "copper") < 1) placeNodes(state, "copper", 1);
-    if (countType(state, "tin") < 1 && !placeBeside(state, "tin", "copper")) placeNodes(state, "tin", 1);
-    moveTinForFurnace(state);
+  if (countType(state, "furnace") > 0 || !state.blueprints.includes("copper") || !state.blueprints.includes("tin")) return;
+  for (let i = 0; i < 5 && !furnaceSlots(state).length; i++) {
+    if (!expandOnce(state)) break;
   }
-  if (countType(state, "furnace") < 1) moveTinForFurnace(state);
+  const slot = furnaceSlots(state).sort((a, b) => dist(a.furnace, state.map.core) - dist(b.furnace, state.map.core))[0];
+  if (!slot) return;
+  const copper = state.buildings.find((b) => b.type === "copper");
+  const tin = state.buildings.find((b) => b.type === "tin");
+  const copperThere = copper && copper.x === slot.copper.x && copper.y === slot.copper.y;
+  const tinThere = tin && tin.x === slot.tin.x && tin.y === slot.tin.y;
+  if (copper && !copperThere && tin && tin.x === slot.copper.x && tin.y === slot.copper.y) {
+    moveNode(state, tin, slot.tin.x, slot.tin.y);
+  }
+  if (copper && !copperThere) moveNode(state, copper, slot.copper.x, slot.copper.y);
+  else if (!copper) tryBuild(state, "copper", slot.copper);
+  const tinNow = state.buildings.find((b) => b.type === "tin");
+  if (tinNow && !tinThere) moveNode(state, tinNow, slot.tin.x, slot.tin.y);
+  else if (!tinNow) tryBuild(state, "tin", slot.tin);
+}
+
+function feedFurnace(state) {
+  const furnace = state.buildings.find((b) => b.type === "furnace");
+  if (!furnace || foodTiles(state).some((f) => dist(f, furnace) === 1)) return;
+  let tile = openTiles(state, "hedge").find((t) => dist(t, furnace) === 1);
+  if (!tile) {
+    expandOnce(state);
+    tile = openTiles(state, "hedge").find((t) => dist(t, furnace) === 1);
+  }
+  tryBuild(state, "hedge", tile);
+}
+
+function growSteam(state) {
+  if (state.era < 1) return;
+  if (state.blueprints.includes("coal")) placeNodes(state, "coal", 1);
+  if (state.blueprints.includes("iron")) placeNodes(state, "iron", 1);
+  if (state.blueprints.includes("coal")) placeFoodBeside(state, "coal");
+  if (state.blueprints.includes("boiler")) placeWorkshop(state, "boiler", { front: ["coal"], side: [] });
 }
 
 function moveNode(state, building, x, y) {
@@ -257,30 +296,11 @@ function moveNode(state, building, x, y) {
   return tryPlace(state, x, y).ok;
 }
 
-function moveTinForFurnace(state) {
-  const copper = state.buildings.find((b) => b.type === "copper");
-  const tin = state.buildings.find((b) => b.type === "tin");
-  if (!copper || !tin || furnaceReady(state)) return false;
-  const copperSpots = [{ x: copper.x, y: copper.y }, ...zoneTiles(state).filter((t) => canPlace(state, "copper", t.x, t.y, copper.uid))];
-  const tinSpots = [{ x: tin.x, y: tin.y }, ...zoneTiles(state).filter((t) => canPlace(state, "tin", t.x, t.y, tin.uid))];
-  for (const c of copperSpots) {
-    for (const t of tinSpots) {
-      if (c.x === t.x && c.y === t.y) continue;
-      const oldC = { x: copper.x, y: copper.y };
-      const oldT = { x: tin.x, y: tin.y };
-      if (c.x !== copper.x || c.y !== copper.y) moveNode(state, copper, c.x, c.y);
-      if (t.x !== tin.x || t.y !== tin.y) moveNode(state, tin, t.x, t.y);
-      if (furnaceReady(state)) return true;
-      moveNode(state, copper, oldC.x, oldC.y);
-      moveNode(state, tin, oldT.x, oldT.y);
-    }
-  }
-  return false;
-}
-
-function preferOffer(state, wanted) {
+function preferOffer(state, wanted, avoid = []) {
   if (state.phase !== "offer") return;
-  const pick = wanted.find((type) => state.offers.some((o) => o.type === type)) || state.offers[0].type;
+  const usable = state.offers.filter((offer) => !avoid.includes(offer.type));
+  const pool = usable.length ? usable : state.offers;
+  const pick = wanted.find((type) => pool.some((o) => o.type === type)) || pool[0].type;
   chooseOffer(state, pick);
 }
 
@@ -294,7 +314,7 @@ function settle(state, wanted) {
   let guard = 0;
   while (!["place", "win", "lose"].includes(state.phase) && guard < 8) {
     guard += 1;
-    if (state.phase === "offer") preferOffer(state, wanted);
+    if (state.phase === "offer") preferOffer(state, wanted, state.avoidOffers || []);
     else if (state.phase === "choice") preferChoice(state, wanted);
     else break;
   }
@@ -330,58 +350,49 @@ farmsMany.label = "尽量多铺农田";
 farmsMany.wanted = ["hedge", "stake"];
 farmsMany.enterSteam = false;
 
+function buildBronzeLine(state) {
+  gatherMetals(state);
+  placeFarms(state, 4);
+  if (state.blueprints.includes("clay")) placeFoodBeside(state, "clay");
+  placeWorkshop(state, "kiln", { front: ["clay"], side: [] });
+  gatherMetals(state);
+  placeWorkshop(state, "furnace", { front: ["copper"], side: ["tin"] });
+  feedFurnace(state);
+  growSteam(state);
+}
+
 export function catapults(state) {
   gatherBasics(state);
   placeFarms(state, 4);
   if (state.blueprints.includes("watch")) placeDefense(state, "watch", 6);
+  buildBronzeLine(state);
+  if (state.blueprints.includes("watch")) placeDefense(state, "watch", 6);
 }
 catapults.label = "投石台";
-catapults.wanted = ["watch", "hedge", "stake"];
-catapults.enterSteam = false;
+catapults.wanted = ["watch", "furnace", "kiln", "hedge", "stake"];
+catapults.avoid = ["tower"];
+catapults.enterSteam = true;
 
 export function watchtowers(state) {
-  gatherMetals(state);
-  placeFarms(state, 4);
-  if (state.blueprints.includes("clay")) placeFoodBeside(state, "clay");
-  if (state.blueprints.includes("copper")) placeFoodBeside(state, "copper");
-  placeWorkshop(state, "kiln", { front: ["clay"], side: [] });
-  placeWorkshop(state, "furnace", { front: ["copper"], side: ["tin"] });
-  const furnace = state.buildings.find((b) => b.type === "furnace");
-  if (furnace && !foodTiles(state).some((f) => dist(f, furnace) === 1)) {
-    let tile = openTiles(state, "hedge").find((t) => dist(t, furnace) === 1);
-    if (!tile) {
-      const stakeAt = openTiles(state, "stake")
-        .filter((t) => !onPath(state, t.x, t.y))
-        .sort((a, b) => dist(a, furnace) - dist(b, furnace))[0];
-      tryBuild(state, "stake", stakeAt);
-      tile = openTiles(state, "hedge").find((t) => dist(t, furnace) === 1);
-    }
-    tryBuild(state, "hedge", tile);
-  }
-  if (countType(state, "tower") < 1 && state.blueprints.includes("watch")) placeDefense(state, "watch", 4);
+  buildBronzeLine(state);
   if (state.blueprints.includes("tower")) placeDefense(state, "tower", 3);
-  if (state.era >= 1) {
-    if (state.blueprints.includes("coal")) placeNodes(state, "coal", 1);
-    if (state.blueprints.includes("iron")) placeNodes(state, "iron", 1);
-    if (state.blueprints.includes("coal")) placeFoodBeside(state, "coal");
-    if (state.blueprints.includes("boiler")) {
-      placeWorkshop(state, "boiler", { front: ["coal"], side: [] });
-    }
-    if (state.blueprints.includes("tower")) placeDefense(state, "tower", 3);
-  }
 }
 watchtowers.label = "哨塔";
-watchtowers.wanted = ["tower", "furnace", "kiln", "watch", "hedge"];
-watchtowers.enterSteam = true;
+watchtowers.wanted = ["tower", "furnace", "kiln", "hedge", "stake"];
+watchtowers.avoid = ["watch"];
+// 青铜一出来就进蒸汽，第 6 天波次变多，两座哨塔挡不住。三座哨塔站住后再进。
+watchtowers.enterSteam = (state) => countType(state, "tower") >= 3;
 
 export function play(act, { log = false, days = DAYS } = {}) {
   const state = createRun(SEED);
+  state.avoidOffers = act.avoid || [];
   if (log) console.log(`\n==== ${act.label || "run"}`);
   const daysLog = [];
   let enteredSteamOn = null;
   for (let i = 0; i < days && state.phase !== "win" && state.phase !== "lose"; i++) {
     if (state.phase === "place") {
-      if (act.enterSteam && enterSteamIfReady(state) && enteredSteamOn == null) enteredSteamOn = state.day;
+      const wantSteam = typeof act.enterSteam === "function" ? act.enterSteam(state) : act.enterSteam;
+      if (wantSteam && enterSteamIfReady(state) && enteredSteamOn == null) enteredSteamOn = state.day;
       act(state);
     }
     const day = state.day;
@@ -438,6 +449,8 @@ if (process.argv[1]?.endsWith("balance.js")) {
   console.log("\n==== 验收");
   for (let i = 0; i < acts.length; i++) {
     const steam = runs[i].enteredSteamOn ? `，第${runs[i].enteredSteamOn}天进入蒸汽时代` : "";
-    console.log(`${acts[i].label}：${failText(runs[i])}${steam}`);
+    const hp = runs[i].lostOn ? "" : `，生命${runs[i].state.coreHp}`;
+    const mix = `，农田${countType(runs[i].state, "hedge")} 投石台${countType(runs[i].state, "watch")} 哨塔${countType(runs[i].state, "tower")}`;
+    console.log(`${acts[i].label}：${failText(runs[i])}${hp}${steam}${mix}`);
   }
 }
